@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "azure-mcp-gateway": {
+      "type": "http",
+      "url": "http://127.0.0.1:8200/mcp",
+      "headersHelper": "python3 /Volumes/D/Projects/MCP/AzureMCP/scripts/gateway_headers.py"
+    }
+  }
+}

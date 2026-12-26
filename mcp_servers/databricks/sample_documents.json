@@ -1,0 +1,92 @@
+[
+  {
+    "doc_id": "M-001",
+    "title": "Gas turbine operating limits",
+    "doc_type": "manual",
+    "equipment": "gas turbine",
+    "model": "DEMO-GT",
+    "updated": "2026-12-01",
+    "content": "Vibration: alarm at 7 mm/s, trip at 11 mm/s. Bearing temperature: alarm at 105 C, trip at 120 C. Exhaust temperature: alarm at 580 C, trip at 610 C. Speed: alarm at 10,100 rpm, trip at 10,400 rpm. After a trip, find the cause before restarting."
+  },
+  {
+    "doc_id": "M-002",
+    "title": "Compressor operating limits",
+    "doc_type": "manual",
+    "equipment": "compressor",
+    "model": "DEMO-CP",
+    "updated": "2026-12-01",
+    "content": "Vibration: alarm at 7 mm/s, trip at 11 mm/s. Bearing temperature: alarm at 105 C, trip at 120 C. Discharge pressure: alarm at 98 bar, trip at 105 bar. Discharge temperature: alarm at 150 C, trip at 165 C."
+  },
+  {
+    "doc_id": "M-003",
+    "title": "Gas turbine maintenance intervals",
+    "doc_type": "manual",
+    "equipment": "gas turbine",
+    "model": "DEMO-GT",
+    "updated": "2026-12-01",
+    "content": "Inspect the inlet air filters every 1,000 running hours. Do a borescope inspection of the hot section every 8,000 hours. Sample the lube oil every month. Replace the fuel nozzles every 16,000 hours."
+  },
+  {
+    "doc_id": "M-004",
+    "title": "Compressor maintenance intervals",
+    "doc_type": "manual",
+    "equipment": "compressor",
+    "model": "DEMO-CP",
+    "updated": "2026-12-01",
+    "content": "Sample the lube oil every month. Check the dry gas seal leakage every week. Inspect the drive-end bearing every 8,000 running hours. Check the coupling alignment once a year."
+  },
+  {
+    "doc_id": "P-001",
+    "title": "Compressor drive-end bearing replacement",
+    "doc_type": "procedure",
+    "equipment": "compressor",
+    "model": "DEMO-CP",
+    "updated": "2026-12-01",
+    "content": "Stop the train, depressurize the casing, and lock out and tag out. Drain the lube oil. Remove the coupling guard and the bearing housing cover. Replace the bearing pads and check the clearance. Refill with filtered oil, check the alignment, and record vibration for 24 hours after restart. About 16 labor hours."
+  },
+  {
+    "doc_id": "P-002",
+    "title": "Investigating rising vibration with rising bearing temperature",
+    "doc_type": "procedure",
+    "equipment": "All",
+    "model": "All",
+    "updated": "2026-12-01",
+    "content": "When vibration and bearing temperature rise together, suspect bearing wear or poor lubrication. Check the oil pressure and take an oil sample for metal particles. Compare vibration with load and speed. Above the alarm limit, plan a controlled stop. Never run above the trip limit."
+  },
+  {
+    "doc_id": "P-003",
+    "title": "Dry gas seal replacement",
+    "doc_type": "procedure",
+    "equipment": "compressor",
+    "model": "DEMO-CP",
+    "updated": "2026-12-01",
+    "content": "Stop, depressurize, purge with nitrogen, and lock out and tag out. Remove the seal cartridge as one unit and keep it clean. Fit the new cartridge, then test for leakage before gas is let in. About 24 labor hours."
+  },
+  {
+    "doc_id": "P-004",
+    "title": "Gas turbine compressor washing",
+    "doc_type": "procedure",
+    "equipment": "gas turbine",
+    "model": "DEMO-GT",
+    "updated": "2026-12-01",
+    "content": "Wash offline when output falls or exhaust temperature rises at the same load. Let the machine cool below 60 C, inject the detergent at crank speed, rinse until the water runs clear, then dry for 20 minutes."
+  },
+  {
+    "doc_id": "G-001",
+    "title": "Reading health scores",
+    "doc_type": "guide",
+    "equipment": "All",
+    "model": "All",
+    "updated": "2026-12-01",
+    "content": "A health score of 90 to 100 is normal. From 60 to 89, inspect at the next planned stop. Below 60, open a corrective work order. Compare the remaining life with the lead time of the spare parts: if the parts arrive later, reduce load or plan an earlier stop."
+  },
+  {
+    "doc_id": "G-002",
+    "title": "Spare parts planning",
+    "doc_type": "guide",
+    "equipment": "All",
+    "model": "All",
+    "updated": "2026-12-01",
+    "content": "Keep at least one set of drive-end bearing pads and one dry gas seal cartridge at each site. Reorder when stock reaches the reorder level. Ask for expedited delivery when a machine in alarm is waiting for the part."
+  }
+]

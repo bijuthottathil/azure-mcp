@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.terraform/
+*.tfstate*
+*.tfvars
+*.tfplan
+.DS_Store

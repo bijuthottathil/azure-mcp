@@ -1,0 +1,16 @@
+{
+  "display_information": {
+    "name": "Twin",
+    "description": "Answers questions about the turbines and compressors in the digital twin",
+    "background_color": "#1f3a5f"
+  },
+  "features": { "bot_user": { "display_name": "Twin", "always_online": false } },
+  "oauth_config": { "scopes": { "bot": ["app_mentions:read", "chat:write"] } },
+  "settings": {
+    "event_subscriptions": { "bot_events": ["app_mention"] },
+    "interactivity": { "is_enabled": false },
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": true,
+    "token_rotation_enabled": false
+  }
+}

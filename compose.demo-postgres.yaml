@@ -1,0 +1,24 @@
+# Tries the demo PostgreSQL image on this computer, in place of the usual database:
+#   docker compose -f compose.yaml -f compose.demo-postgres.yaml up -d --build --wait gateway
+# Go back to the usual one, whose data is untouched:
+#   docker compose up -d --wait --remove-orphans gateway
+
+services:
+  postgres-demo:
+    build:
+      context: .
+      dockerfile: postgres/Dockerfile
+    image: azure-mcp-platform-postgres
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD}
+      POSTGRES_READER_PASSWORD: ${POSTGRES_READER_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d digital_twin -h 127.0.0.1"]
+      interval: 3s
+      retries: 30
+
+  gateway:
+    environment:
+      POSTGRES_URL: postgresql://mcp_reader:${POSTGRES_READER_PASSWORD}@postgres-demo:5432/digital_twin
+    depends_on:
+      postgres-demo: { condition: service_healthy }

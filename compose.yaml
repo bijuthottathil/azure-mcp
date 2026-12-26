@@ -1,0 +1,86 @@
+# Everything on this computer except MongoDB, which is in Atlas. Ports are published on 127.0.0.1 only, and the databases aren't published.
+name: azure-mcp-platform
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: digital_twin
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Run python3 scripts/setup_env.py first}
+    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d digital_twin -h 127.0.0.1"]
+      interval: 3s
+      retries: 30
+
+  # Adds the made-up maintenance data to PostgreSQL once, then stops.
+  seed:
+    build: .
+    image: azure-mcp-platform
+    command: ["python", "-m", "scripts.seed"]
+    environment:
+      POSTGRES_ADMIN_URL: postgresql://postgres:${POSTGRES_ADMIN_PASSWORD}@postgres:5432/digital_twin
+      POSTGRES_READER_PASSWORD: ${POSTGRES_READER_PASSWORD}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  gateway:
+    image: azure-mcp-platform
+    environment:
+      PORT: "8200"
+      GATEWAY_TOKEN_ASSET: ${GATEWAY_TOKEN_ASSET}
+      GATEWAY_TOKEN_KNOWLEDGE: ${GATEWAY_TOKEN_KNOWLEDGE}
+      GATEWAY_TOKEN_ANALYTICS: ${GATEWAY_TOKEN_ANALYTICS}
+      GATEWAY_TOKEN_DEVELOPER: ${GATEWAY_TOKEN_DEVELOPER}
+      POSTGRES_URL: ${POSTGRES_URL:-postgresql://mcp_reader:${POSTGRES_READER_PASSWORD}@postgres:5432/digital_twin}
+      DIGITAL_TWIN_MONGODB_URI: ${DIGITAL_TWIN_MONGODB_URI:-}
+      DATABRICKS_MCP_URL: ${DATABRICKS_MCP_URL:-}
+      DATABRICKS_MCP_TOKEN: ${DATABRICKS_MCP_TOKEN:-}
+      DATABRICKS_VECTOR_INDEX: ${DATABRICKS_VECTOR_INDEX:-}
+      DATABRICKS_HOST: ${DATABRICKS_HOST:-}
+      DATABRICKS_CLIENT_ID: ${DATABRICKS_CLIENT_ID:-}
+      DATABRICKS_CLIENT_SECRET: ${DATABRICKS_CLIENT_SECRET:-}
+    ports: ["127.0.0.1:8200:8200"]
+    depends_on:
+      seed: { condition: service_completed_successfully }
+    healthcheck: &health
+      test: ["CMD", "python", "-c", "import os,urllib.request as r; r.urlopen('http://127.0.0.1:'+os.environ['PORT']+'/healthz')"]
+      interval: 5s
+      retries: 20
+
+  # Has no database credentials. It can only reach data through the gateway.
+  agents:
+    image: azure-mcp-platform
+    command: ["python", "-m", "agents.main"]
+    environment:
+      PORT: "8300"
+      GATEWAY_URL: http://gateway:8200/mcp
+      GATEWAY_TOKEN_ASSET: ${GATEWAY_TOKEN_ASSET}
+      GATEWAY_TOKEN_KNOWLEDGE: ${GATEWAY_TOKEN_KNOWLEDGE}
+      GATEWAY_TOKEN_ANALYTICS: ${GATEWAY_TOKEN_ANALYTICS}
+      AGENTS_API_KEY: ${AGENTS_API_KEY}
+      MODEL: ${MODEL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports: ["127.0.0.1:8300:8300"]
+    depends_on:
+      gateway: { condition: service_healthy }
+    healthcheck: *health
+
+  # Answers questions in Slack. Off unless you ask for it: docker compose --profile slack up -d
+  slack:
+    profiles: ["slack"]
+    image: azure-mcp-platform
+    command: ["python", "-m", "agents.slack_bot"]
+    environment:
+      AGENTS_URL: http://agents:8300/ask
+      AGENTS_API_KEY: ${AGENTS_API_KEY}
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+      SLACK_APP_TOKEN: ${SLACK_APP_TOKEN:-}
+      SLACK_CHANNELS: ${SLACK_CHANNELS:-}
+    restart: on-failure:3
+    depends_on:
+      agents: { condition: service_healthy }
+
+volumes:
+  postgres-data:

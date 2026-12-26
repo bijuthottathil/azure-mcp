@@ -1,0 +1,16 @@
+# Copy to terraform.tfvars. No secrets belong in here.
+subscription_id = "<your subscription ID>"
+
+# For the second step, after the image and the secrets are in place:
+# deploy_apps      = true
+# model            = "anthropic:claude-opus-5-6"
+# optional_secrets = ["anthropic-api-key"]
+
+# Runs the demo PostgreSQL image, with made-up data. Set it before the first apply.
+# demo_postgres = true
+
+# databricks = {
+#   vector_index = "<catalog>.<schema>.<index>"
+#   host         = "https://<workspace address>"
+#   client_id    = "<service principal's application ID>"
+# }
