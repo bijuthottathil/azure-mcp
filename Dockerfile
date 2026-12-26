@@ -8,7 +8,6 @@ RUN uv sync --locked --no-dev --no-cache
 COPY gateway ./gateway
 COPY mcp_servers ./mcp_servers
 COPY agents ./agents
-COPY scripts/__init__.py scripts/seed.py scripts/seed_digital_twin.py ./scripts/
 RUN python -m compileall -q gateway mcp_servers agents && useradd --system app
 USER app
 CMD ["python", "-m", "gateway.main"]

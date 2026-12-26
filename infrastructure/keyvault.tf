@@ -16,12 +16,12 @@ resource "azurerm_role_assignment" "me" {
 }
 
 locals {
-  agents = ["asset", "knowledge", "analytics"]
+  agents = ["asset", "knowledge", "hr"]
 
   # Environment variable => secret name in Key Vault.
   gateway_secrets = merge(
     { for agent in concat(local.agents, ["developer"]) : "GATEWAY_TOKEN_${upper(agent)}" => "gateway-token-${agent}" },
-    { DIGITAL_TWIN_MONGODB_URI = "digital-twin-mongodb-uri", POSTGRES_URL = "postgres-url" },
+    { DIGITAL_TWIN_MONGODB_URI = "digital-twin-mongodb-uri" },
     contains(var.optional_secrets, "databricks-client-secret") ? { DATABRICKS_CLIENT_SECRET = "databricks-client-secret" } : {},
   )
   agents_secrets = merge(
@@ -30,14 +30,7 @@ locals {
     contains(var.optional_secrets, "anthropic-api-key") ? { ANTHROPIC_API_KEY = "anthropic-api-key" } : {},
     contains(var.optional_secrets, "openai-api-key") ? { OPENAI_API_KEY = "openai-api-key" } : {},
   )
-  postgres_secrets = {
-    POSTGRES_PASSWORD        = "postgres-admin-password"
-    POSTGRES_READER_PASSWORD = "postgres-reader-password"
-  }
-  secrets = merge(
-    { gateway = local.gateway_secrets, agents = local.agents_secrets },
-    var.demo_postgres ? { postgres = local.postgres_secrets } : {},
-  )
+  secrets = { gateway = local.gateway_secrets, agents = local.agents_secrets }
 
   access = merge([
     for app, secrets in local.secrets : { for name in values(secrets) : "${app}/${name}" => { app = app, secret = name } }
@@ -59,7 +52,7 @@ resource "azurerm_role_assignment" "pull" {
   principal_id         = azurerm_user_assigned_identity.app[each.key].principal_id
 }
 
-# An app can read only the secrets it uses, so the agents can't read the database passwords.
+# An app can read only the secrets it uses, so the agents can't read the database address.
 resource "azurerm_role_assignment" "secret" {
   for_each             = local.access
   scope                = "${azurerm_key_vault.this.id}/secrets/${each.value.secret}"

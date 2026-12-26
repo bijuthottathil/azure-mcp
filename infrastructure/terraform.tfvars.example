@@ -4,13 +4,12 @@ subscription_id = "<your subscription ID>"
 # For the second step, after the image and the secrets are in place:
 # deploy_apps      = true
 # model            = "anthropic:claude-opus-5-6"
-# optional_secrets = ["anthropic-api-key"]
-
-# Runs the demo PostgreSQL image, with made-up data. Set it before the first apply.
-# demo_postgres = true
+# optional_secrets = ["anthropic-api-key"] # Add "databricks-client-secret" to use databricks below.
+# time_zone        = "America/Chicago"
 
 # databricks = {
-#   vector_index = "<catalog>.<schema>.<index>"
 #   host         = "https://<workspace address>"
 #   client_id    = "<service principal's application ID>"
+#   warehouse_id = "<SQL warehouse ID>"           # For staff. Leave out to have none.
+#   vector_index = "<catalog>.<schema>.<index>"  # For documents. Leave out to keep the samples.
 # }

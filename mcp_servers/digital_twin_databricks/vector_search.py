@@ -15,6 +15,17 @@ from typing import Any, Protocol
 COLUMNS = ["doc_id", "title", "revision", "approval_status", "section", "page_number", "chunk_text"]
 # The index has no column for the type of a document, but the ID starts with it.
 ID_STARTS = {"manual": "OPS-MAN-", "procedure": "SOP-"}
+
+
+def is_type(doc_id: str, doc_type: str | None) -> bool:
+    """A guide is any document that is neither a manual nor a procedure."""
+    if doc_type is None:
+        return True
+    if start := ID_STARTS.get(doc_type):
+        return doc_id.startswith(start)
+    return not doc_id.startswith(tuple(ID_STARTS.values()))
+
+
 DOCUMENTS = Path(__file__).with_name("sample_documents.json")
 
 
@@ -41,10 +52,9 @@ class DatabricksIndex:
         self._indexes = WorkspaceClient().vector_search_indexes
 
     def search(self, text: str, doc_type: str | None, limit: int) -> list[dict[str, Any]]:
-        start = ID_STARTS[doc_type] if doc_type else ""
         # Ask for more than needed when some will be dropped for being another type.
-        found = self._query(text, {}, min(limit * 5, 100) if start else limit)
-        return [document for document in found if document["doc_id"].startswith(start)][:limit]
+        found = self._query(text, {}, min(limit * 5, 100) if doc_type else limit)
+        return [document for document in found if is_type(document["doc_id"], doc_type)][:limit]
 
     def _query(self, text: str, filters: dict[str, str], limit: int) -> list[dict[str, Any]]:
         response = self._indexes.query_index(

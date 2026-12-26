@@ -4,15 +4,22 @@ resource "azurerm_container_app_environment" "this" {
   location                   = var.location
   logs_destination           = "log-analytics"
   log_analytics_workspace_id = azurerm_log_analytics_workspace.this.id
+
+  # Azure adds this one itself. Without it here, Terraform would try to remove it from under the apps.
+  workload_profile {
+    name                  = "Consumption"
+    workload_profile_type = "Consumption"
+  }
 }
 
 locals {
   image = "${azurerm_container_registry.this.login_server}/azure-mcp-platform:${var.image_tag}"
 
   gateway_settings = merge(
-    { PORT = "8200" },
+    { PORT = "8200", TZ = var.time_zone },
     var.databricks == null ? {} : {
       DATABRICKS_VECTOR_INDEX = var.databricks.vector_index
+      DATABRICKS_WAREHOUSE_ID = var.databricks.warehouse_id
       DATABRICKS_HOST         = var.databricks.host
       DATABRICKS_CLIENT_ID    = var.databricks.client_id
     },
@@ -132,6 +139,7 @@ resource "azurerm_container_app" "agents" {
       dynamic "env" {
         for_each = {
           PORT        = "8300"
+          TZ          = var.time_zone
           MODEL       = var.model
           GATEWAY_URL = "https://${azurerm_container_app.gateway[0].ingress[0].fqdn}/mcp"
         }

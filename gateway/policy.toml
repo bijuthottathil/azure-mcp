@@ -2,15 +2,15 @@
 # A tool that can change data must also be named, in full, in write_tools.
 
 [agents.asset]
-tools = ["digital_twin_*", "postgres_get_work_order*", "postgres_search_spare_parts",
-         "databricks_search_equipment", "databricks_get_alarm_events", "databricks_get_equipment_work_orders"]
+tools = ["digital_twin_*"]
 
 [agents.knowledge]
 tools = ["databricks_search_technical_documents", "databricks_search_manuals", "databricks_search_procedures",
-         "databricks_get_document_metadata"]
+         "databricks_search_guides", "databricks_get_document_metadata"]
 
-[agents.analytics]
-tools = ["postgres_get_maintenance_costs", "postgres_search_spare_parts", "digital_twin_search_assets"]
+[agents.hr]
+tools = ["databricks_search_staff", "databricks_get_leave_requests", "databricks_get_shift_roster",
+         "databricks_find_certified_staff", "databricks_get_expiring_certifications"]
 
 # For you: MCP Inspector, Claude or VS Code.
 [agents.developer]

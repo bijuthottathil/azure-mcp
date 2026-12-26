@@ -18,26 +18,8 @@ def row(item: dict[str, Any]) -> str:
     return ", ".join(f"{key.replace('_', ' ')}: {words(value)}" for key, value in shown.items())
 
 
-def alarm(item: dict[str, Any]) -> str:
-    when = item["event_ts"].replace("T", " ")[:16]
-    return (
-        f"{when} UTC, {item['severity']}: {item['description']}, {item['value']} {item['unit']} "
-        f"({item['alarm_code']}, see {item['procedure_doc_id']})"
-    )
-
-
-def order(item: dict[str, Any]) -> str:
-    return f"{item['work_order_id']}, {item['status']}, {item['priority']}: {item['description']}"
-
-
 def line(item: Any) -> str:
-    if not isinstance(item, dict):
-        return words(item)
-    if {"event_ts", "alarm_code", "procedure_doc_id"} <= item.keys():
-        return alarm(item)
-    if {"work_order_id", "priority"} <= item.keys():
-        return order(item)
-    return row(item)
+    return row(item) if isinstance(item, dict) else words(item)
 
 
 def rows(items: list[Any]) -> list[str]:
@@ -58,11 +40,6 @@ def machine(found: dict[str, Any]) -> list[str]:
         f"- {o['sensor'].replace('_', ' ')} is {o['value']} {o['unit']} (alarm {o['alarm']}, trip {o['trip']})"
         for o in health["over_limit"]
     ] or ["- No sensor is past its limits"]
-    lines += [
-        f"- {order['work_order_id']}, {order['status']}: {order['description']}"
-        for order in found["work_orders"]
-        if order["status"] != "closed"
-    ]
     return lines
 
 
@@ -90,7 +67,7 @@ def readable(found: Any) -> str:
             if value == "local stand-in":
                 lines += ["These are sample documents.", ""]
         elif isinstance(value, list):
-            lines += [f"**{name.replace('_', ' ').capitalize()}**", *rows(value), ""]
+            lines += [f"**{(name[:1].upper() + name[1:]).replace('_', ' ')}**", *rows(value), ""]
         else:
             lines += [f"{name.replace('_', ' ')}: {words(value)}", ""]
     return "\n".join(lines).strip()

@@ -1,4 +1,4 @@
-"""The running containers: real MongoDB and PostgreSQL behind the gateway, and the agents in front of it."""
+"""The running containers: real MongoDB behind the gateway, and the agents in front of it."""
 
 from pathlib import Path
 
@@ -11,7 +11,7 @@ from fastmcp.exceptions import ToolError
 
 pytestmark = pytest.mark.stack
 ENV = dotenv_values(Path(__file__).parent.parent / ".env")
-DATABRICKS = bool(ENV.get("DATABRICKS_MCP_URL"))  # Otherwise the sample documents answer.
+DATABRICKS = bool(ENV.get("DATABRICKS_MCP_URL") or ENV.get("DATABRICKS_WAREHOUSE_ID"))
 GATEWAY, AGENTS = "http://127.0.0.1:8200/mcp", "http://127.0.0.1:8300/ask"
 
 
@@ -22,10 +22,10 @@ def gateway(agent: str) -> Client:
 @pytest.mark.parametrize(
     ("agent", "count", "refused"),
     [
-        ("asset", 10, "postgres_get_maintenance_costs"),
-        ("knowledge", 4, "digital_twin_get_asset"),
-        ("analytics", 3, "postgres_get_work_orders"),
-        ("developer", 15, "digital_twin_drop_everything"),
+        ("asset", 4, "databricks_search_staff"),
+        ("knowledge", 5, "digital_twin_get_asset"),
+        ("hr", 5, "digital_twin_get_asset"),
+        ("developer", 14, "digital_twin_drop_everything"),
     ],
 )
 async def test_each_agent_gets_only_its_tools(agent, count, refused):
@@ -54,55 +54,37 @@ async def test_tools_reach_the_databases():
             len((await call("digital_twin_get_telemetry", asset_id="GT-101", sensor="speed"))["readings"])
             == 25
         )
-        life = (await call("digital_twin_get_asset_health", asset_id="CP-201"))["prediction"][
-            "remaining_life_days"
-        ]
-
-        order = (await call("postgres_get_work_orders", asset_id="cp-201", status="waiting for parts"))[0]
-        assert order["asset_id"] == "CP-201-BRG"
-        part = (await call("postgres_get_work_order_details", work_order_id=order["work_order_id"]))["parts"][
-            0
-        ]
-        assert part["in_stock"] == 0 and part["lead_time_days"] > life
-        assert part["part_number"] in {
-            p["part_number"] for p in await call("postgres_search_spare_parts", low_stock_only=True)
-        }
-        totals = set()
-        for group_by in ("asset", "site", "type", "month"):
-            rows = await call("postgres_get_maintenance_costs", group_by=group_by)
-            assert sum(row["work_orders"] for row in rows) == 24
-            totals.add(round(sum(row["total_cost"] for row in rows), 2))
-        assert len(totals) == 1
-        assert await call("postgres_get_work_orders", start="2100-01-01") == []
+        assert (await call("digital_twin_get_asset_health", asset_id="CP-201"))["prediction"]
         assert (await call("databricks_search_manuals", question="vibration limit"))["documents"]
 
-        assert await call("postgres_get_work_orders", asset_id="' OR 1=1 --") == []
         with pytest.raises(ToolError):
             await call("digital_twin_get_asset", asset_id={"$ne": None})
 
 
-@pytest.mark.skipif(not DATABRICKS, reason="DATABRICKS_MCP_URL isn't set")
-async def test_databricks_with_the_profile():
-    """Needs mcp_servers/databricks/local.py running. Uses a little serverless compute."""
+@pytest.mark.skipif(not DATABRICKS, reason="The staff tables aren't connected")
+async def test_databricks_tables():
+    """Through a SQL warehouse, or mcp_servers/digital_twin_databricks/local.py. Uses a little compute."""
     async with gateway("developer") as client:
 
         async def call(name, **arguments):
             content = (await client.call_tool(f"databricks_{name}", arguments)).structured_content
             return content["result"] if set(content) == {"result"} else content
 
-        machines = {m["asset_id"]: m for m in await call("search_equipment")}
-        assert "K-101" in machines
-        events = await call("get_alarm_events", limit=200)
-        assert len({e["event_id"] for e in events}) == len(events)
-        assert {e["asset_id"] for e in events} <= set(machines)
-        assert {e["severity"] for e in events} <= {"CRITICAL", "HIGH", "MEDIUM", "LOW"}
-        assert all(w["status"] == "OPEN" for w in await call("get_equipment_work_orders", status="OPEN"))
-        assert await call("get_alarm_events", asset_id="' OR 1=1 --") == []
+        assert len(await call("search_staff")) == 24
+        assert {
+            one["employment_type"] for one in await call("search_staff", employment_type="CONTRACTOR")
+        } == {"CONTRACTOR"}
+        reports = await call("search_staff", manager="Solberg")
+        assert reports and {one["manager"] for one in reports} == {"Ingrid Solberg"}
+        due = await call("get_expiring_certifications", days=365)
+        assert due and not {"email", "leave_type"} & set(due[0])
+        assert "SICK" not in {one["leave_type"] for one in await call("get_leave_requests", limit=100)}
+        with pytest.raises(ToolError, match="No certification has that name"):  # Not run as SQL.
+            await call("find_certified_staff", certification="' OR 1=1 --")
+        assert await call("search_staff", department="' OR 1=1 --") == []
 
         found = await call("search_procedures", question="high discharge temperature", limit=20)
-        assert found["source"] == "databricks" and found["documents"]
-        assert {d["approval_status"] for d in found["documents"]} == {"Approved"}
-        assert (await call("get_document_metadata", doc_id="sop-comp-002"))["revision"] == "B"
+        assert found["documents"]
 
 
 def ask(question: str, key: str | None = None) -> httpx2.Response:
@@ -118,8 +100,8 @@ def test_agents_need_a_key():
 def test_agents_work_together():
     reply = ask("What should I do about CP-201?").json()
     assert [step["agent"] for step in reply["steps"]] == ["asset", "knowledge"]
-    assert "waiting for parts" in reply["answer"]
-    assert ("SOP-COMP-001" if DATABRICKS else "P-002") in reply["answer"]
-    reply = ask("Find the compressors and show maintenance cost by site").json()
-    assert {step["agent"] for step in reply["steps"]} == {"asset", "analytics"}
-    assert "CP-101" in reply["answer"] and "South Station" in reply["answer"]
+    assert "vibration is" in reply["answer"]
+    if not ENV.get("DATABRICKS_VECTOR_INDEX"):
+        assert "P-002" in reply["answer"]
+    reply = ask("Find the compressors").json()
+    assert [step["agent"] for step in reply["steps"]] == ["asset"] and "CP-101" in reply["answer"]

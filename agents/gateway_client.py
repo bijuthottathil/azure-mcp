@@ -1,6 +1,7 @@
 """Turns the gateway's MCP tools into tools LangChain agents can call."""
 
 import json
+import logging
 import os
 from typing import Any, Self
 
@@ -10,6 +11,9 @@ from fastmcp.exceptions import ToolError
 from langchain_core.tools import StructuredTool, ToolException
 
 URL = os.environ.get("GATEWAY_URL", "http://127.0.0.1:8200/mcp")
+# Off by default: arguments can hold private data, such as staff names.
+LOG_ARGUMENTS = os.environ.get("LOG_TOOL_ARGUMENTS") == "1"
+logger = logging.getLogger(__name__)
 
 
 class Gateway:
@@ -20,6 +24,7 @@ class Gateway:
         if not token:
             raise RuntimeError(f"Set GATEWAY_TOKEN_{agent.upper()} for the {agent} agent.")
         # Long enough for a gateway that has scaled to zero to start again.
+        self._agent = agent
         self._client = Client(StreamableHttpTransport(url, auth=token), timeout=60, init_timeout=60)
         self.calls: list[str] = []
 
@@ -33,6 +38,10 @@ class Gateway:
     async def call(self, name: str, arguments: dict[str, Any]) -> Any:
         """Call a tool and return its data as plain lists, dictionaries and values."""
         self.calls.append(name)
+        if LOG_ARGUMENTS:
+            logger.info(
+                "agent=%s tool=%s arguments=%s", self._agent, name, json.dumps(arguments, default=str)
+            )
         result = await self._client.call_tool(name, arguments)
         content = result.structured_content
         # MCP wraps an answer that isn't an object, such as a list, in {"result": ...}.

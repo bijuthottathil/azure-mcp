@@ -63,13 +63,24 @@ variable "optional_secrets" {
 }
 
 variable "databricks" {
-  description = "Leave empty to keep the sample documents."
+  description = "A service principal, with a SQL warehouse for the staff tables, a Vector Search index for documents, or both. Without them there is no staff data and the documents are samples."
   type = object({
-    vector_index = string
     host         = string
     client_id    = string
+    warehouse_id = optional(string, "")
+    vector_index = optional(string, "")
   })
   default = null
+  validation {
+    condition     = var.databricks == null || contains(var.optional_secrets, "databricks-client-secret")
+    error_message = "databricks also needs databricks-client-secret in optional_secrets."
+  }
+}
+
+variable "time_zone" {
+  description = "For questions about today, such as America/Chicago."
+  type        = string
+  default     = "UTC"
 }
 
 data "azurerm_client_config" "me" {}
@@ -104,11 +115,6 @@ resource "azurerm_log_analytics_workspace" "this" {
 
 output "registry" {
   value = azurerm_container_registry.this.login_server
-}
-
-output "demo_postgres_host" {
-  description = "Give this to scripts/azure_secrets.py."
-  value       = var.demo_postgres ? "${var.name}-postgres" : "not used"
 }
 
 output "key_vault" {

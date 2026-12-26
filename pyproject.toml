@@ -1,13 +1,12 @@
 [project]
 name = "azure-mcp-platform"
 version = "0.1.0"
-description = "MCP gateway over MongoDB, Databricks Vector Search and PostgreSQL, with LangGraph agents"
+description = "MCP gateway over MongoDB and Databricks, with LangGraph agents"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "fastmcp>=4.2,<5",
     "pymongo>=4.10",
-    "psycopg[binary,pool]>=3.3,<4",
     "databricks-sdk>=0.60",
     "langgraph>=1.0",
     "langchain>=1.0",

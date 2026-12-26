@@ -11,3 +11,4 @@ __pycache__/
 *.tfvars
 *.tfplan
 .DS_Store
+evals/results/

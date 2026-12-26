@@ -6,14 +6,12 @@ from fastmcp import Client, FastMCP
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.server import create_proxy
 
-from mcp_servers.databricks.server import server as databricks
-from mcp_servers.digital_twin.server import server as digital_twin
-from mcp_servers.postgres.server import server as postgres
+from mcp_servers.digital_twin_databricks.server import server as databricks
+from mcp_servers.digital_twin_mongodb.server import server as digital_twin
 
 SERVERS: dict[str, FastMCP] = {
     "digital_twin": digital_twin,
     "databricks": databricks,
-    "postgres": postgres,
 }
 
 

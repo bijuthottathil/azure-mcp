@@ -1,5 +1,7 @@
 """Access control, without any database."""
 
+from fnmatch import fnmatchcase
+
 import pytest
 from fastmcp.server.auth.providers.jwt import RSAKeyPair
 from fastmcp.tools.base import Tool
@@ -29,6 +31,28 @@ async def test_every_tool_is_marked_read_only():
         tools = await server.list_tools()
         assert len(tools) >= 4
         assert all(t.annotations.read_only_hint for t in tools)
+
+
+async def test_only_hr_and_the_developer_see_staff():
+    staff = {
+        "search_staff",
+        "get_leave_requests",
+        "get_shift_roster",
+        "find_certified_staff",
+        "get_expiring_certifications",
+    }
+    tools = {t.name: t for t in await SERVERS["databricks"].list_tools()}
+    assert staff <= set(tools)
+    for agent, policy in load_policies().items():
+        seen = {n for n in tools if policy.allows(tool(f"databricks_{n}", True))}
+        assert seen & staff == (staff if agent in ("hr", "developer") else set())
+        assert agent != "hr" or seen == staff
+
+
+async def test_every_policy_names_tools_that_exist():
+    names = {f"{server}_{t.name}" for server, s in SERVERS.items() for t in await s.list_tools()}
+    for policy in load_policies().values():
+        assert all(any(fnmatchcase(name, pattern) for name in names) for pattern in policy.tools)
 
 
 async def test_tokens_name_the_agent():
@@ -66,7 +90,7 @@ async def test_entra_tokens():
 
     assert await agent(["agent.asset", "other"]) == "asset"
     assert await agent([]) is None
-    assert await agent(["agent.asset", "agent.analytics"]) is None
+    assert await agent(["agent.asset", "agent.hr"]) is None
     assert await agent(["agent.asset"], audience="another-app") is None
     assert await agent(["agent.asset"], signer=RSAKeyPair.generate()) is None
     assert await agent(["agent.asset"], seconds=-600) is None

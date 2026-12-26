@@ -16,16 +16,19 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 from pydantic import BaseModel
 
-from . import analytics_agent, asset_agent, knowledge_agent
+from . import asset_mongodb_agent, hr_databricks_agent, knowledge_agent
 from .plain import readable
+from .specialist import today
 
-SPECIALISTS = {module.agent.name: module.agent for module in (asset_agent, knowledge_agent, analytics_agent)}
+SPECIALISTS = {
+    module.agent.name: module.agent for module in (asset_mongodb_agent, knowledge_agent, hr_databricks_agent)
+}
 MAX_ROUNDS = 3
 logger = logging.getLogger(__name__)
 
 
 class Task(BaseModel):
-    agent: Literal["asset", "knowledge", "analytics"]
+    agent: Literal["asset", "knowledge", "hr"]
     task: str
 
 
@@ -74,18 +77,19 @@ def scripted_plan(question: str, findings: list[Finding]) -> list[Task]:
         "manual", "procedure", "guide", "how do", "how often", "limit", "replac", "repair", "fix", "inspect",
         "wash", "should",
     )  # fmt: skip
-    machine = any(
-        pattern.search(question)
-        for pattern in (asset_agent.ASSET_ID, asset_agent.REGISTER_ID, asset_agent.TROUBLE)
+    machine = bool(
+        asset_mongodb_agent.ASSET_ID.search(question) or asset_mongodb_agent.TROUBLE.search(question)
     )
     if not findings:
         chosen = []
-        totals = mentions("cost", "spend", "spent", "spare", "stock", "expensive")
-        if machine or mentions("find", "list", "running", "health") or (mentions("which") and not totals):
+        no_data = mentions("cost", "spend", "spent", "spare", "stock", "expensive", "work order")
+        staff = bool(hr_databricks_agent.STAFF.search(question))
+        lookup = mentions("find", "list", "running", "health") or (mentions("which") and not no_data)
+        if machine or (lookup and not staff):
             chosen.append("asset")
-        if totals:
-            chosen.append("analytics")
-        if (documents and not machine) or not chosen:
+        if staff:
+            chosen.append("hr")
+        if (documents and not machine) or not (chosen or no_data):
             chosen.append("knowledge")
         return [Task(agent=name, task=question) for name in chosen]
     if documents and machine and all(finding["agent"] != "knowledge" for finding in findings):
@@ -101,7 +105,6 @@ def scripted_context(findings: list[Finding]) -> str:
             for machine in finding["found"].get("assets", []):
                 over = [limit["sensor"].replace("_", " ") for limit in machine["health"]["over_limit"]]
                 about += [machine["asset"]["type"], *over]
-            about += [alarm["description"] for alarm in finding["found"].get("alarms", [])]
     return " ".join(dict.fromkeys(about))
 
 
@@ -128,7 +131,7 @@ def build_graph(model: BaseChatModel | None):
         else:
             plan = await model.with_structured_output(Plan, method="json_schema").ainvoke(
                 [
-                    ("system", plan_prompt),
+                    ("system", f"{plan_prompt} {today()}"),
                     ("user", f"Question: {question}\n\nFindings:\n{as_text(findings) or 'none yet'}"),
                 ]
             )
@@ -155,7 +158,7 @@ def build_graph(model: BaseChatModel | None):
             return {"answer": "\n\n".join(readable(f["found"]) for f in findings) or "I found nothing."}
         reply = await model.ainvoke(
             [
-                ("system", answer_prompt),
+                ("system", f"{answer_prompt} {today()}"),
                 ("user", f"Question: {state['question']}\n\nFindings:\n{as_text(findings) or 'none'}"),
             ]
         )

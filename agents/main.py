@@ -1,6 +1,7 @@
 """The agents' web service: POST /ask. Open /docs in a browser to try it."""
 
 import hmac
+import logging
 import os
 from typing import Any
 
@@ -59,6 +60,8 @@ def create_app() -> FastAPI:
 
 
 if __name__ == "__main__":
+    logging.basicConfig(format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    logging.getLogger("agents").setLevel(logging.INFO)
     uvicorn.run(
         create_app(), host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "8300"))
     )

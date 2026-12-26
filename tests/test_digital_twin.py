@@ -8,8 +8,8 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from pymongo import MongoClient
 
-from mcp_servers.digital_twin import config, tools
-from mcp_servers.digital_twin.server import server
+from mcp_servers.digital_twin_mongodb import config, tools
+from mcp_servers.digital_twin_mongodb.server import server
 from scripts.seed_digital_twin import FAILING, make_data, seed
 
 NOW = datetime(2026, 12, 25, 10, 30, tzinfo=UTC)
