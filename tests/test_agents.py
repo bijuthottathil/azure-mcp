@@ -20,7 +20,7 @@ def test_scripted_routing():
     assert agents("Show maintenance cost by site") == []  # Nothing here has costs or stock.
     assert agents("Which spare parts are low on stock?") == []
     assert agents("Which compressor is in trouble, and why?") == ["asset"]
-    assert agents("How do I replace a dry gas seal?") == ["knowledge"]
+    assert agents("How do I replace a dry gas seal?") == []  # Nor procedures.
     assert agents("What should I do about CP-201?") == ["asset"]
     assert agents("Who is on shift at Station Alpha tonight?") == ["hr"]
     assert agents("Which certifications expire soon?") == ["hr"]
@@ -32,7 +32,7 @@ def test_scripted_routing():
         assert agents(question) == ["hr"], question
     assert agents("What is wrong with CP-201, and who is on call?") == ["asset", "hr"]
     found = [{"agent": "asset", "task": "", "tools": [], "found": {}}]
-    assert agents("What should I do about CP-201?", found) == ["knowledge"]
+    assert agents("What should I do about CP-201?", found) == []
 
 
 async def test_workflow_with_a_model(monkeypatch):

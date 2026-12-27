@@ -1,4 +1,4 @@
-"""Technical documents from Databricks Vector Search, and staff from tables."""
+"""Staff, leave, shifts and certifications, from Databricks tables."""
 
 import logging
 from datetime import date
@@ -9,7 +9,6 @@ from fastmcp.exceptions import ToolError
 from pydantic import Field
 
 from . import tables
-from .vector_search import index
 
 logger = logging.getLogger(__name__)
 StaffName = Annotated[str | None, Field(max_length=100, description="All or part of a person's name")]
@@ -18,27 +17,6 @@ StaffSite = Annotated[
     str | None,
     Field(description=f"Where staff work: {', '.join(SITES)}. Not a machine's site. All when left out"),
 ]
-Limit = Annotated[int, Field(ge=1, le=20)]
-Question = Annotated[str, Field(min_length=2, max_length=500, description="What to look for, in plain words")]
-
-
-async def _run(function_name: str, *args: Any) -> tuple[str, Any]:
-    def call() -> tuple[str, Any]:
-        found = index()
-        return found.source, getattr(found, function_name)(*args)
-
-    try:
-        return await to_thread.run_sync(call)
-    except (
-        Exception
-    ) as error:  # The Databricks SDK has many error types, and their text can name the workspace.
-        logger.exception("Vector search failed")
-        raise ToolError(f"Databricks Vector Search couldn't answer ({type(error).__name__}).") from error
-
-
-async def _search(question: str, limit: int, doc_type: str | None = None) -> dict[str, Any]:
-    source, documents = await _run("search", question, doc_type, limit)
-    return {"source": source, "documents": documents}
 
 
 def _known_site(site: str | None) -> str | None:
@@ -72,36 +50,6 @@ async def _query(sql: str, **parameters: Any) -> list[dict[str, Any]]:
     except Exception as error:
         logger.exception("Databricks query failed")
         raise ToolError(f"Databricks couldn't answer ({type(error).__name__}).") from error
-
-
-async def search_technical_documents(question: Question, limit: Limit = 5) -> dict[str, Any]:
-    """Search all technical documents: manuals, maintenance procedures and guides."""
-    return await _search(question, limit)
-
-
-async def search_manuals(question: Question, limit: Limit = 5) -> dict[str, Any]:
-    """Search equipment manuals only, such as for operating limits or maintenance intervals."""
-    return await _search(question, limit, doc_type="manual")
-
-
-async def search_procedures(question: Question, limit: Limit = 5) -> dict[str, Any]:
-    """Search maintenance procedures only: the steps, tools and safety checks for a job."""
-    return await _search(question, limit, doc_type="procedure")
-
-
-async def search_guides(question: Question, limit: Limit = 5) -> dict[str, Any]:
-    """Search guides only, such as what a health score means and what to do about it, or planning spare parts."""
-    return await _search(question, limit, doc_type="guide")
-
-
-async def get_document_metadata(
-    doc_id: Annotated[str, Field(description="Such as SOP-COMP-001")],
-) -> dict[str, Any]:
-    """Get a document's title, type, equipment and last update, without its text."""
-    source, document = await _run("get", doc_id.strip().upper())
-    if document is None:
-        raise ToolError("No document has that ID.")
-    return {k: v for k, v in document.items() if k not in ("content", "score")} | {"source": source}
 
 
 async def search_staff(

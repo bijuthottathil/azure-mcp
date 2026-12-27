@@ -57,4 +57,4 @@ async def test_empty_failing_and_unsafe_answers():
 def test_plain_answers():
     text = readable({"alarms": [{"event_id": f"E{n}", "value": n, "closed": None} for n in range(12)]})
     assert text.startswith("**Alarms**\n- event id: E0, value: 0\n") and text.endswith("- and 2 more")
-    assert readable({"documents": []}) == "No document matches."
+    assert readable({"assets": []}) == "No machine matches."

@@ -12,9 +12,7 @@ def words(value: Any) -> str:
 
 
 def row(item: dict[str, Any]) -> str:
-    shown = {
-        k: v for k, v in item.items() if v is not None and k != "score" and not isinstance(v, dict | list)
-    }
+    shown = {k: v for k, v in item.items() if v is not None and not isinstance(v, dict | list)}
     return ", ".join(f"{key.replace('_', ' ')}: {words(value)}" for key, value in shown.items())
 
 
@@ -43,11 +41,6 @@ def machine(found: dict[str, Any]) -> list[str]:
     return lines
 
 
-def document(found: dict[str, Any]) -> list[str]:
-    section = f", {found['section']}" if found.get("section") else ""
-    return [f"**{found['doc_id']}**, {found['title']}{section}", f"- {words(found['content'])}"]
-
-
 def readable(found: Any) -> str:
     if not isinstance(found, dict):
         return words(found)
@@ -58,14 +51,6 @@ def readable(found: Any) -> str:
                 lines += [*machine(one), ""]
             if not value:
                 lines += ["No machine matches.", ""]
-        elif name == "documents":
-            for one in value:
-                lines += [*document(one), ""]
-            if not value:
-                lines += ["No document matches.", ""]
-        elif name == "source":
-            if value == "local stand-in":
-                lines += ["These are sample documents.", ""]
         elif isinstance(value, list):
             lines += [f"**{(name[:1].upper() + name[1:]).replace('_', ' ')}**", *rows(value), ""]
         else:

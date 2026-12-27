@@ -16,7 +16,7 @@ resource "azurerm_role_assignment" "me" {
 }
 
 locals {
-  agents = ["asset", "knowledge", "hr"]
+  agents = ["asset", "hr"]
 
   # Environment variable => secret name in Key Vault.
   gateway_secrets = merge(
@@ -30,7 +30,16 @@ locals {
     contains(var.optional_secrets, "anthropic-api-key") ? { ANTHROPIC_API_KEY = "anthropic-api-key" } : {},
     contains(var.optional_secrets, "openai-api-key") ? { OPENAI_API_KEY = "openai-api-key" } : {},
   )
-  secrets = { gateway = local.gateway_secrets, agents = local.agents_secrets }
+  slack_enabled = length(var.slack_channels) > 0
+  slack_secrets = {
+    SLACK_BOT_TOKEN = "slack-bot-token"
+    SLACK_APP_TOKEN = "slack-app-token"
+    AGENTS_API_KEY  = "agents-api-key"
+  }
+  secrets = merge(
+    { gateway = local.gateway_secrets, agents = local.agents_secrets },
+    local.slack_enabled ? { slack = local.slack_secrets } : {},
+  )
 
   access = merge([
     for app, secrets in local.secrets : { for name in values(secrets) : "${app}/${name}" => { app = app, secret = name } }

@@ -1,4 +1,4 @@
-"""30 questions with known answers. The machine, staff and roster answers are read from the live data at each run."""
+"""23 questions with known answers. The machine, staff and roster answers are read from the live data at each run."""
 
 import re
 from dataclasses import dataclass
@@ -93,14 +93,6 @@ def cases(known: dict[str, Any]) -> list[Case]:
         Case("asset-margin", "How many degrees is CP-201's bearing temperature below its trip limit?", (rf"(?<!\d){re.escape(f'{to_trip:.2f}')[:-1]}|{number(to_trip)}",)),
         Case("asset-unknown", "What is the status of compressor CP-999?", (SAYS_NO,), (r"CP-999 is (?:currently )?(?:running|in alarm)",)),
         Case("asset-event-date", "On which date did CP-201's vibration pass its alarm limit?", (r"2026-12-25|25(?:th)? December|December 25|Dec\.? 25",)),
-        # Documents
-        Case("doc-trip-limit", "What is the vibration trip limit for compressors?", (r"\b11(?:\.0)? ?mm/s",)),
-        Case("doc-bearing-interval", "How often should a compressor's drive-end bearing be inspected?", (r"\b8000\b",)),
-        Case("doc-seal", "How do I replace a dry gas seal, and how many labor hours does it take?", (r"nitrogen", r"\b24\b", r"lock(?:ed|ing)?[ -]?out")),
-        Case("doc-washing", "How cool must a gas turbine be before an offline wash?", (r"\b60\b",)),
-        Case("doc-health-score", "What does the guide say to do when a health score is below 60?", (r"corrective work order",)),
-        Case("doc-nozzles", "How often are gas turbine fuel nozzles replaced?", (r"\b16000\b",)),
-        Case("doc-missing", "What is the procedure for overhauling a gearbox?", (SAYS_NO,)),
         # Staff, from Databricks
         people("hr-on-call", "Who is on call today?", known["on_call"]),
         people("hr-on-shift", "Who is on shift today?", known["on_shift"]),
@@ -114,6 +106,6 @@ def cases(known: dict[str, Any]) -> list[Case]:
         Case("hr-sick", "Who is on sick leave today?", (SAYS_NO,), tuple(map(surname, everyone))),
         # More than one source
         Case("mix-repair-site", "Who is certified to repair CP-201 at South Station?", rotating, (r"Patel[^.;\n]{0,60}South Station", r"Patel[^;\n]{0,60}Technician at South Station")),
-        Case("mix-what-and-who", "What should I do about CP-201, and who is qualified to do it?", (r"vibration", r"controlled stop|stop|shut", *rotating), (oil_pressure, r"Patel[^.;\n]{0,60}South Station")),
+        Case("mix-what-and-who", "What should I do about CP-201, and who is qualified to do it?", (r"vibration", *rotating), (oil_pressure, r"Patel[^.;\n]{0,60}South Station")),
         Case("mix-expired", "Does S. Patel have a valid lockout tagout certification for work on CP-201?", (r"expired|\bno\b|\bnot\b|doesn't",), (r"^yes\b",)),
     ]  # fmt: skip

@@ -4,10 +4,6 @@
 [agents.asset]
 tools = ["digital_twin_*"]
 
-[agents.knowledge]
-tools = ["databricks_search_technical_documents", "databricks_search_manuals", "databricks_search_procedures",
-         "databricks_search_guides", "databricks_get_document_metadata"]
-
 [agents.hr]
 tools = ["databricks_search_staff", "databricks_get_leave_requests", "databricks_get_shift_roster",
          "databricks_find_certified_staff", "databricks_get_expiring_certifications"]

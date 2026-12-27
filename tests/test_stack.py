@@ -23,9 +23,8 @@ def gateway(agent: str) -> Client:
     ("agent", "count", "refused"),
     [
         ("asset", 4, "databricks_search_staff"),
-        ("knowledge", 5, "digital_twin_get_asset"),
         ("hr", 5, "digital_twin_get_asset"),
-        ("developer", 14, "digital_twin_drop_everything"),
+        ("developer", 9, "digital_twin_drop_everything"),
     ],
 )
 async def test_each_agent_gets_only_its_tools(agent, count, refused):
@@ -55,7 +54,6 @@ async def test_tools_reach_the_databases():
             == 25
         )
         assert (await call("digital_twin_get_asset_health", asset_id="CP-201"))["prediction"]
-        assert (await call("databricks_search_manuals", question="vibration limit"))["documents"]
 
         with pytest.raises(ToolError):
             await call("digital_twin_get_asset", asset_id={"$ne": None})
@@ -83,9 +81,6 @@ async def test_databricks_tables():
             await call("find_certified_staff", certification="' OR 1=1 --")
         assert await call("search_staff", department="' OR 1=1 --") == []
 
-        found = await call("search_procedures", question="high discharge temperature", limit=20)
-        assert found["documents"]
-
 
 def ask(question: str, key: str | None = None) -> httpx2.Response:
     headers = {"X-API-Key": key or ENV["AGENTS_API_KEY"]}
@@ -99,9 +94,7 @@ def test_agents_need_a_key():
 @pytest.mark.skipif(bool(ENV.get("MODEL")), reason="These answers are for the agents without a model")
 def test_agents_work_together():
     reply = ask("What should I do about CP-201?").json()
-    assert [step["agent"] for step in reply["steps"]] == ["asset", "knowledge"]
+    assert [step["agent"] for step in reply["steps"]] == ["asset"]
     assert "vibration is" in reply["answer"]
-    if not ENV.get("DATABRICKS_VECTOR_INDEX"):
-        assert "P-002" in reply["answer"]
     reply = ask("Find the compressors").json()
     assert [step["agent"] for step in reply["steps"]] == ["asset"] and "CP-101" in reply["answer"]

@@ -14,8 +14,11 @@ variables {
   deploy_apps     = true
 }
 
-run "private_by_default" {
+run "private_unless_asked" {
   command = plan
+  variables {
+    public_gateway = false # Your own terraform.tfvars is read here too.
+  }
   assert {
     condition     = !azurerm_container_app.gateway[0].ingress[0].external_enabled
     error_message = "The gateway must be reachable only from inside unless public_gateway is set."
@@ -57,4 +60,46 @@ run "databricks_needs_its_secret" {
     databricks       = { host = "https://example.test", client_id = "id", warehouse_id = "w1" }
   }
   expect_failures = [var.databricks]
+}
+
+run "no_slack_bot_unless_asked" {
+  command = plan
+  variables {
+    slack_channels = []
+  }
+  assert {
+    condition     = length(azurerm_container_app.slack) == 0 && !contains(keys(azurerm_user_assigned_identity.app), "slack")
+    error_message = "Without channels there must be no Slack bot and no identity for it."
+  }
+}
+
+run "slack_bot" {
+  command = plan
+  variables {
+    slack_channels = ["C0123456789", "C9876543210"]
+  }
+  assert {
+    condition     = azurerm_container_app.slack[0].template[0].min_replicas == 1 && azurerm_container_app.slack[0].template[0].max_replicas == 1
+    error_message = "Exactly one copy must always run."
+  }
+  assert {
+    condition     = length(azurerm_container_app.slack[0].ingress) == 0
+    error_message = "The bot needs no address."
+  }
+  assert {
+    condition     = contains([for e in azurerm_container_app.slack[0].template[0].container[0].env : e.value if e.name == "SLACK_CHANNELS"], "C0123456789,C9876543210")
+    error_message = "The bot needs its channels."
+  }
+  assert {
+    condition     = toset([for a in values(local.access) : a.secret if a.app == "slack"]) == toset(["slack-bot-token", "slack-app-token", "agents-api-key"])
+    error_message = "The bot may read only its own tokens and the agents' key."
+  }
+}
+
+run "slack_needs_channel_ids" {
+  command = plan
+  variables {
+    slack_channels = ["general"]
+  }
+  expect_failures = [var.slack_channels]
 }

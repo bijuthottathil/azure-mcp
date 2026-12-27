@@ -19,7 +19,7 @@ def build_gateway(auth: AuthProvider | None = None) -> FastMCP:
     gateway = FastMCP(
         "mcp-gateway",
         instructions="A digital twin of gas turbines and compressors: assets, telemetry and health, "
-        "technical documents, and staff, leave, shifts and certifications. All tools only read.",
+        "and staff, leave, shifts and certifications. All tools only read.",
         auth=auth or create_verifier(policies),
         middleware=[AccessControl(policies)],
         mask_error_details=True,

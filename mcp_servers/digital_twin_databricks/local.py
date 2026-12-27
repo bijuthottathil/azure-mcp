@@ -22,8 +22,6 @@ def main() -> None:
     if len(token) < 32:
         sys.exit("Set DATABRICKS_MCP_TOKEN in .env to at least 32 random characters.")
     os.environ.setdefault("DATABRICKS_CONFIG_PROFILE", "DEFAULT")
-    if index := settings.get("DATABRICKS_VECTOR_INDEX"):  # Without one, the sample documents answer.
-        os.environ["DATABRICKS_VECTOR_INDEX"] = index
 
     # These read the settings above when they are imported.
     from gateway.auth import AgentTokens

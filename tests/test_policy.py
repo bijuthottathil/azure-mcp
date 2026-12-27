@@ -56,8 +56,8 @@ async def test_every_policy_names_tools_that_exist():
 
 
 async def test_tokens_name_the_agent():
-    verifier = AgentTokens({"asset": "a" * 40, "knowledge": "b" * 40})
-    assert (await verifier.verify_token("b" * 40)).claims["agent"] == "knowledge"
+    verifier = AgentTokens({"asset": "a" * 40, "hr": "b" * 40})
+    assert (await verifier.verify_token("b" * 40)).claims["agent"] == "hr"
     assert await verifier.verify_token("c" * 40) is None
 
 
@@ -68,7 +68,7 @@ async def test_tokens_name_the_agent():
         {"AUTH_MODE": "none"},
         {"AUTH_MODE": "entra"},
         {"GATEWAY_TOKEN_ASSET": "short"},
-        {"GATEWAY_TOKEN_ASSET": "a" * 40, "GATEWAY_TOKEN_KNOWLEDGE": "a" * 40},
+        {"GATEWAY_TOKEN_ASSET": "a" * 40, "GATEWAY_TOKEN_HR": "a" * 40},
     ],
 )
 def test_the_gateway_refuses_unsafe_settings(env):

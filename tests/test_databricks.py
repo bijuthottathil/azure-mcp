@@ -1,4 +1,3 @@
-import json
 import re
 from datetime import date
 from types import SimpleNamespace as Fake
@@ -8,42 +7,6 @@ from databricks.sdk.service import sql
 from fastmcp.exceptions import ToolError
 
 from mcp_servers.digital_twin_databricks import tables, tools
-from mcp_servers.digital_twin_databricks.vector_search import COLUMNS, DatabricksIndex, LocalIndex
-
-
-def test_local_stand_in_finds_and_filters():
-    index = LocalIndex()
-    assert (
-        index.search("Which vibration limit trips the compressor discharge?", "manual", 1)[0]["doc_id"]
-        == "M-002"
-    )
-    assert {d["doc_type"] for d in index.search("bearing", "procedure", 5)} == {"procedure"}
-    assert index.search("health score below 60", "guide", 1)[0]["doc_id"] == "G-001"
-    assert index.search("zzzz", None, 5) == []
-
-
-def test_databricks_request_and_answer(monkeypatch):
-    asked = {}
-
-    def query_index(**kwargs):
-        asked.update(kwargs)
-        rows = [
-            [doc_id, "t", "C", "Approved", "2 Steps", 1, "text", 0.9]
-            for doc_id in ("OPS-MAN-050", "SOP-1", "GUIDE-7")
-        ]
-        names = [*COLUMNS, "score"]
-        return Fake(manifest=Fake(columns=[Fake(name=n) for n in names]), result=Fake(data_array=rows))
-
-    monkeypatch.setattr(
-        "databricks.sdk.WorkspaceClient", lambda: Fake(vector_search_indexes=Fake(query_index=query_index))
-    )
-    index = DatabricksIndex("main.docs.index")
-    found = index.search("vibration", "procedure", 3)
-    assert [d["doc_id"] for d in found] == ["SOP-1"] and found[0]["content"] == "text"
-    assert json.loads(asked["filters_json"]) == {"approval_status": "Approved"}
-    assert [d["doc_id"] for d in index.search("health", "guide", 3)] == ["GUIDE-7"]
-    assert "section" not in index.get("SOP-1")
-    assert json.loads(asked["filters_json"]) == {"approval_status": "Approved", "doc_id": "SOP-1"}
 
 
 async def test_staff_tools_refuse_an_unknown_site(monkeypatch):

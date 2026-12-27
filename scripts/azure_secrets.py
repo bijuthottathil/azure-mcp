@@ -14,9 +14,9 @@ import subprocess
 import sys
 import tempfile
 
-RANDOM = ["gateway-token-asset", "gateway-token-knowledge", "gateway-token-hr", "gateway-token-developer", "agents-api-key"]  # fmt: skip
+RANDOM = ["gateway-token-asset", "gateway-token-hr", "gateway-token-developer", "agents-api-key"]  # fmt: skip
 ASKED = ["digital-twin-mongodb-uri"]
-OPTIONAL = ["databricks-client-secret", "anthropic-api-key", "openai-api-key"]
+OPTIONAL = ["databricks-client-secret", "anthropic-api-key", "openai-api-key", "slack-bot-token", "slack-app-token"]  # fmt: skip
 
 
 def az(*arguments: str) -> str:

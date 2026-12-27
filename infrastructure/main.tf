@@ -63,17 +63,26 @@ variable "optional_secrets" {
 }
 
 variable "databricks" {
-  description = "A service principal, with a SQL warehouse for the staff tables, a Vector Search index for documents, or both. Without them there is no staff data and the documents are samples."
+  description = "A service principal, with a SQL warehouse for the staff tables. Without them there is no staff data."
   type = object({
     host         = string
     client_id    = string
-    warehouse_id = optional(string, "")
-    vector_index = optional(string, "")
+    warehouse_id = string
   })
   default = null
   validation {
     condition     = var.databricks == null || contains(var.optional_secrets, "databricks-client-secret")
     error_message = "databricks also needs databricks-client-secret in optional_secrets."
+  }
+}
+
+variable "slack_channels" {
+  description = "IDs of the channels where the Slack bot may answer, such as C0123456789. Empty means no bot in Azure. Needs slack-bot-token and slack-app-token in Key Vault."
+  type        = set(string)
+  default     = []
+  validation {
+    condition     = alltrue([for channel in var.slack_channels : can(regex("^[CG][A-Z0-9]{8,}$", channel))])
+    error_message = "Use channel IDs, which start with C or G, not channel names."
   }
 }
 
