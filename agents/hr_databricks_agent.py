@@ -160,10 +160,6 @@ async def scripted(gateway: Gateway, task: str, _: str) -> Any:
         return {"certified staff": found}
 
     if ROSTER.search(task):
-        if "night" in text:
-            arguments["shift_type"] = "NIGHT"
-        elif "day shift" in text:
-            arguments["shift_type"] = "DAY"
         if days > 14:  # The most the tool gives.
             day, days = date.today(), 14
         on_call = bool(re.search(r"\bon[ -]call\b", text))
@@ -172,6 +168,8 @@ async def scripted(gateway: Gateway, task: str, _: str) -> Any:
         found = await gateway.call(
             "databricks_get_shift_roster", arguments | {"start": day.isoformat(), "days": days}
         )
+        shift = "NIGHT" if "night" in text else "DAY" if "day shift" in text else None
+        found = [one for one in found if shift in (None, one["shift_type"])]
         title = "on call" if on_call else "on shift"
         return {f"{title} from {day} for {days} days" if days > 1 else f"{title} on {day}": found}
     return directory(text, staff, person, site)
@@ -181,8 +179,8 @@ agent = Specialist(
     "hr",
     "You look up staff: who works where, their job, department and manager, leave requests, who is on shift or on "
     "call, who is certified for a job, which certifications expire soon, work orders on machines, and who may repair a "
-    "machine. For that, use find_repair_staff with the machine's site and the "
-    "certifications its repair needs, and say for each person whether they are on shift, on call or on leave."
+    "machine. For that, use find_repair_staff with the machine's ID and site, and say for each person whether they are on shift, on call or on leave. Use it too when "
+    "asked whether one person may repair a machine: only those in may_repair may, and may_not_repair says why others may not."
     " Give every person that a tool returns, and don't shorten lists. You can't see sick leave, pay or "
     "contact details.",
     scripted,

@@ -117,15 +117,12 @@ async def get_shift_roster(
     site: StaffSite = None,
     start: Annotated[date | None, Field(description="First day. Today when left out")] = None,
     days: Annotated[int, Field(ge=1, le=14)] = 1,
-    shift_type: Annotated[
-        Literal["DAY", "NIGHT"] | None,
-        Field(description="Both when left out. Leave it out unless one was asked for"),
-    ] = None,
     on_call: bool | None = None,
     limit: Annotated[int, Field(ge=1, le=250)] = 250,
 ) -> list[dict[str, Any]]:
-    """List which technicians and operators are on shift, and who is on call.
+    """List which technicians and operators are on shift, day and night, and who is on call.
 
+    Give both shifts, unless the question asks for only one. "Today" means both.
     An empty list can also mean that the roster doesn't cover those days.
     """
     first = (start or date.today()).isoformat()
@@ -135,7 +132,6 @@ async def get_shift_roster(
         days=days,
         name=name,
         site=site,
-        shift_type=shift_type,
         on_call=on_call,
         limit=limit,
     )
@@ -198,24 +194,59 @@ async def find_repair_staff(
     ] = None,
     site: StaffSite = None,
     on_date: Annotated[date | None, Field(description="Day of the repair. Today when left out")] = None,
-) -> list[dict[str, Any]]:
-    """Find who may repair a machine: active staff with every certification valid that day.
+) -> dict[str, Any]:
+    """Find who may repair a machine, and who may not and why. Use it too when the question is about one person.
 
-    Says for each whether they are on shift, on call or on leave that day, and their earlier jobs on the machine.
-    Give the machine's site to get only the people who work there.
+    may_repair has the active staff with every certification valid that day, whether they are on shift, on call or on
+    leave, and their earlier jobs on the machine. Nobody else may repair it. may_not_repair has those with only some of
+    the certifications valid. Give the machine's site to get only the people who work there.
     """
     known = {name.lower(): name for name in await _certification_names()}
     wanted = {one.strip().lower() for one in certifications}
     if not wanted <= set(known):
         raise _no_such_certification(list(known.values()))
-    return await _query(
+    day, names = (on_date or date.today()).isoformat(), "|".join(sorted(wanted))
+    able = await _query(
         tables.REPAIR_STAFF,
-        certifications="|".join(sorted(wanted)),
+        certifications=names,
         how_many=len(wanted),
         asset_id=(asset_id or "").strip(),
         site=site,
-        on_date=(on_date or date.today()).isoformat(),
+        on_date=day,
     )
+    held = await _query(tables.HELD, certifications=names, name=None, site=site)
+    needed = sorted(known[one] for one in wanted)
+    return {
+        "date": day,
+        "needs_all_of": needed,
+        "may_repair": able,
+        "may_not_repair": _not_able(held, needed, {one["employee_id"] for one in able}, day),
+        "rule": "Only the people in may_repair may repair it. Anyone else may not, even if they are on shift.",
+    }
+
+
+def _not_able(
+    held: list[dict[str, Any]], needed: list[str], able: set[str], day: str
+) -> list[dict[str, Any]]:
+    """Who has some of the certifications, and what is wrong with the others. A gap without a reason invites a guess."""
+    people: dict[str, dict[str, Any]] = {}
+    for row in held:
+        if row["employee_id"] not in able:
+            one = people.setdefault(
+                row["employee_id"], {"name": row["name"], "site": row["site"], "until": {}}
+            )
+            until = one["until"]
+            until[row["certification"]] = max(row["expiry_date"], until.get(row["certification"], ""))
+    return [
+        {
+            "employee_id": employee_id,
+            "name": one["name"],
+            "site": one["site"],
+            "expired": [f"{name}, on {end}" for name, end in one["until"].items() if end < day],
+            "never_had": [name for name in needed if name not in one["until"]],
+        }
+        for employee_id, one in people.items()
+    ]
 
 
 async def get_work_orders(

@@ -45,7 +45,6 @@ SHIFTS = f"""
     FROM {HR}.shifts s JOIN {HR}.employees e ON e.employee_id = s.employee_id
     WHERE s.shift_date >= CAST(:start AS date) AND s.shift_date < date_add(CAST(:start AS date), :days)
       AND (:site IS NULL OR lower(s.site) = lower(:site))
-      AND (:shift_type IS NULL OR s.shift_type = :shift_type)
       AND (:on_call IS NULL OR s.on_call = :on_call)
       AND (:name IS NULL OR contains(lower(concat_ws(' ', e.first_name, e.last_name)), lower(:name)))
     ORDER BY s.shift_date, s.site, s.shift_type, name LIMIT :limit
@@ -61,6 +60,11 @@ CERTIFIED = f"""{_CERTIFICATIONS}
       AND c.expiry_date >= CAST(:on_date AS date)
       AND (:certification IS NULL OR contains(lower(c.name), lower(:certification)))
     ORDER BY certification, e.site, name LIMIT :limit
+"""
+# Also the expired ones, to say why somebody may not do a repair.
+HELD = f"""{_CERTIFICATIONS}
+      AND array_contains(split(lower(:certifications), '[|]'), lower(c.name))
+    ORDER BY e.site, name, certification
 """
 REPAIR_STAFF = f"""
     SELECT e.employee_id, concat_ws(' ', e.first_name, e.last_name) AS name, e.job_title, e.site,

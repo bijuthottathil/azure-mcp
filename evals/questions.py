@@ -51,7 +51,8 @@ async def facts(call: Any) -> dict[str, Any]:
     expiring = await call("databricks_get_expiring_certifications", {"days": 0})
     machine = await call("digital_twin_get_asset", {"asset_id": "CP-201"})
     needs = {"certifications": machine["repair_certifications"], "asset_id": "CP-201"}
-    able = await call("databricks_find_repair_staff", needs | {"site": machine["site"]})
+    repair = await call("databricks_find_repair_staff", needs | {"site": machine["site"]})
+    able = repair["may_repair"]
     return {
         "staff": staff,
         "able": sorted(one["name"] for one in able),
@@ -132,7 +133,7 @@ def cases(known: dict[str, Any]) -> list[Case]:
         Case("mix-on-shift", "Which people who may repair CP-201 are on shift at its site today?", tuple(map(surname, known["able_on_shift"])) or (SAYS_NO,), (*not_there, lapsed)),
         Case("mix-worked-before", "Who has worked on CP-201 before?", tuple(map(surname, known["worked_before"])), not_there),
         Case("mix-open-order", "Is there an open work order for CP-201, and who has it?", (r"WO-6201", r"\b(?:not|nobody|no one|unassigned|none|no)\b"), (rf"assigned to (?:{'|'.join(able)})",)),
-        Case("mix-expired", "May Jonas Eriksen repair CP-201 today?", (r"expired|\bno\b|\bnot\b|lack|doesn't|cannot",), (r"^yes\b",)),
+        Case("mix-expired", "May Jonas Eriksen repair CP-201 today?", (r"expired|lapsed|not valid|no valid|no longer valid",), (r"^yes\b", r"\b(?:he|she|they|Eriksen) (?:may|can) (?!not)", r"Eriksen is (?:certified|qualified)")),
         Case("mix-on-leave", "GT-401 is in alarm. Who at its site may repair it, and are they available today?", (r"\bThorvald\b", r"leave|not available|unavailable"), (r"Moretti (?:is|may|can) (?!not|no)[^.;\n]*(?:qualified|certified|repair)",)),
         Case("asset-stopped", "Which machines are stopped?", (r"GT-501",), (r"(?:GT|CP)-(?!501)\d01",)),
         Case("mix-all-three", "CP-201 is in alarm. What is wrong, how do we fix it, and who at its site may do it today?", (r"vibration", r"SOP-CP-00[24]", *able), (oil_pressure, lapsed)),

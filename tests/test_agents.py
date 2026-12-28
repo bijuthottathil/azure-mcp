@@ -1,14 +1,19 @@
 """The workflow with a scripted model in place of a real one, and with the gateway replaced."""
 
 from datetime import date
+from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
+from fastmcp.exceptions import ToolError
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 from langchain_core.tools import tool
 
-from agents import asset_mongodb_agent, hr_databricks_agent, specialist, supervisor
+from agents import asset_mongodb_agent, documents_adls_agent, hr_databricks_agent, specialist, supervisor
+from agents.documents_adls_agent import Coverage
+from agents.gateway_client import Gateway
 from agents.main import create_app
 from agents.plain import readable
 from agents.supervisor import Plan, Task, build_graph, scripted_plan
@@ -48,8 +53,9 @@ async def test_workflow_with_a_model(monkeypatch):
         return "CP-201 is in alarm"
 
     class FakeGateway:
-        def __init__(self, agent):
-            self.calls = ["digital_twin_get_asset"]
+        def __init__(self, agent, needs):
+            self.needs = {}
+            self.calls, self.kept = ["digital_twin_get_asset"], [{"all_in_alarm": ["CP-201"]}]
 
         async def __aenter__(self):
             return self
@@ -78,12 +84,143 @@ async def test_workflow_with_a_model(monkeypatch):
     state = await build_graph(model).ainvoke({"question": "How is CP-201?"})
     assert called == ["CP-201"]
     assert state["answer"] == "It is in alarm."
-    assert state["findings"][0]["found"] == "CP-201 is in alarm."
+    found = state["findings"][0]["found"]
+    assert found.startswith("CP-201 is in alarm.") and '{"all_in_alarm": ["CP-201"]}' in found
+
+
+async def test_facts_that_must_not_get_lost_are_kept(monkeypatch):
+    """Whatever the model makes of them, the final answer sees who may not do a repair and which machines are in alarm."""
+    monkeypatch.setenv("GATEWAY_TOKEN_HR", "t")
+    results = {
+        "digital_twin_get_asset": {"asset_id": "CP-201", "repair_certifications": ["A", "B"]},
+        "databricks_find_repair_staff": {"may_repair": [], "may_not_repair": [{"name": "Jonas Eriksen"}]},
+        "digital_twin_search_assets": {
+            "result": {"assets": [{"asset_id": "GT-101"}], "all_in_alarm": ["CP-201"]}
+        },
+        "databricks_search_staff": {"result": [{"name": "Jonas Eriksen"}]},
+        "databricks_get_shift_roster": {"result": [{"name": "Hannah Fitzgerald", "shift_type": "NIGHT"}]},
+    }
+
+    async def call_tool(name, _):
+        return SimpleNamespace(structured_content=results[name])
+
+    gateway = Gateway("hr")
+    gateway._client = SimpleNamespace(call_tool=call_tool)
+    for name in (*results, "digital_twin_search_assets"):
+        await gateway.call(name, {"asset_id": "cp-201"} if "repair" in name else {})
+    assert gateway.kept == [
+        {
+            "asked": {"asset_id": "CP-201", "certifications": ["A", "B"]},
+            "may_repair": [],
+            "may_not_repair": [{"name": "Jonas Eriksen"}],
+        },
+        {"all_in_alarm": ["CP-201"]},
+        {"asked": {}, "roster": [{"name": "Hannah Fitzgerald", "shift_type": "NIGHT"}]},
+    ]
+
+
+async def test_the_model_cannot_choose_what_a_repair_needs(monkeypatch):
+    """With only one of two certifications, somebody whose other one has expired would look qualified."""
+    monkeypatch.setenv("GATEWAY_TOKEN_HR", "t")
+    asked = []
+
+    async def call_tool(_, arguments):
+        asked.append(arguments)
+        return SimpleNamespace(structured_content={"may_repair": []})
+
+    gateway = Gateway("hr", {"CP-201": ["Rotating Equipment Maintenance", "Lockout Tagout"]})
+    gateway._client = SimpleNamespace(call_tool=call_tool)
+    only_one = {"certifications": ["Rotating Equipment Maintenance"]}
+    for machine in ({}, {"asset_id": None}, {"asset_id": "GT-101"}):
+        with pytest.raises(ToolError, match="isn't known"):
+            await gateway.call("databricks_find_repair_staff", only_one | machine)
+    assert asked == [] and gateway.calls == []
+    await gateway.call("databricks_find_repair_staff", only_one | {"asset_id": "cp-201"})
+    assert asked[0]["certifications"] == ["Rotating Equipment Maintenance", "Lockout Tagout"]
+
+
+async def test_steps_for_another_part_are_withheld():
+    steps, passages = "Tighten to 280 Nm.", ["Replacing a drive-end bearing\nTighten to 280 Nm."]
+
+    async def checked(part, same_part):
+        class FakeModel(GenericFakeChatModel):
+            def with_structured_output(self, *_, **__):
+                return RunnableLambda(lambda _: Coverage(part=part, same_part=same_part))
+
+        model = FakeModel(messages=iter([]))
+        return await documents_adls_agent.only_if_covered(model, "How do I overhaul it?", passages, steps)
+
+    withheld = await checked("gearbox", False)
+    assert "No document covers" in withheld and "gearbox" in withheld and "280" not in withheld
+    assert await checked("drive-end bearing", True) == steps
+    assert await checked(None, False) == steps
+    for machine in ("CP-201", "the compressor CP-201", "gas turbine GT-401"):
+        assert await checked(machine, False) == steps  # The question names only the machine.
+    assert "gearbox" in await checked("gearbox of CP-201", False)
+
+
+async def test_the_hr_agent_gets_what_a_repair_needs_at_once(monkeypatch):
+    """Also when the plan asks it first. But never from an agent that wasn't selected."""
+    given, asked = [], []
+
+    async def work(self, _task, _context, _model, needs, _question):
+        given.append(needs)
+        return "found", ["t"], needs
+
+    class FakeGateway:
+        def __init__(self, agent, needs):
+            self.agent, self.needs = agent, dict(needs)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_): ...
+
+        async def call(self, _, arguments):
+            asked.append((self.agent, arguments["asset_id"]))
+            if arguments["asset_id"] == "CP-999":
+                raise ToolError("No asset has that ID.")
+            self.needs[arguments["asset_id"]] = ["A", "B"]
+
+    monkeypatch.setattr(specialist.Specialist, "work", work)
+    monkeypatch.setattr(asset_mongodb_agent, "Gateway", FakeGateway)
+    for selected, needs in ((["asset", "hr"], {"CP-201": ["A", "B"]}), (["hr"], {})):
+        plans = iter(
+            [Plan(tasks=[Task(agent="hr", task="Who may repair cp-201 or CP-999?")]), Plan(tasks=[])]
+        )
+
+        class FakeModel(GenericFakeChatModel):
+            def with_structured_output(self, *_, plans=plans, **__):
+                return RunnableLambda(lambda _: next(plans))
+
+        model = FakeModel(messages=iter([AIMessage("Done.")]))
+        await build_graph(model).ainvoke({"question": "Who may repair CP-201?", "allowed": selected})
+        assert given.pop() == needs
+    assert asked == [("asset", "CP-201"), ("asset", "CP-999")]
+
+
+async def test_what_a_repair_needs_reaches_the_next_round(monkeypatch):
+    given = []
+
+    async def work(self, _task, _context, _model, needs, _question):
+        given.append((self.name, needs))
+        return "found", ["t"], {"CP-201": ["A"]} if self.name == "asset" else {}
+
+    plans = iter([Plan(tasks=[Task(agent=name, task="x")]) for name in ("asset", "hr")] + [Plan(tasks=[])])
+
+    class FakeModel(GenericFakeChatModel):
+        def with_structured_output(self, *_, **__):
+            return RunnableLambda(lambda _: next(plans))
+
+    monkeypatch.setattr(specialist.Specialist, "work", work)
+    model = FakeModel(messages=iter([AIMessage("Done.")]))
+    await build_graph(model).ainvoke({"question": "Who may repair CP-201?"})
+    assert given == [("asset", {}), ("hr", {"CP-201": ["A"]})]
 
 
 async def test_an_agent_without_tools_does_not_ask_the_model(monkeypatch):
     class FakeGateway:
-        def __init__(self, agent):
+        def __init__(self, agent, needs):
             self.calls = []
 
         async def __aenter__(self):
@@ -96,7 +233,7 @@ async def test_an_agent_without_tools_does_not_ask_the_model(monkeypatch):
 
     monkeypatch.setattr(specialist, "Gateway", FakeGateway)
     model = GenericFakeChatModel(messages=iter([AIMessage("Technician 402 is on call.")]))
-    found, tools = await hr_databricks_agent.agent.work("Who is on call?", "", model)
+    found, tools, _ = await hr_databricks_agent.agent.work("Who is on call?", "", model)
     assert "unavailable" in found and tools == []
 
 
@@ -137,9 +274,7 @@ async def test_scripted_hr_agent_picks_the_tool():
     assert (await asked("When does S. Patel's certification expire?"))[1]["name"] == "S. Patel"
     name, arguments = await asked("Who is on call this week?")
     assert name == "get_shift_roster" and arguments["on_call"] and arguments["days"] == 7
-    assert (await asked("Who is on the night shift on 2026-12-28?"))[1] == {
-        "shift_type": "NIGHT", "start": "2026-12-28", "days": 1,
-    }  # fmt: skip
+    assert (await asked("Who is on the night shift on 2026-12-28?"))[1] == {"start": "2026-12-28", "days": 1}
     assert await asked("Show work orders for CP-201") == ("get_work_orders", {"asset_id": "CP-201"})
     assert await asked("please latest leave requests") == ("get_leave_requests", {})
     assert await asked("pending leave requests for Patel") == (
@@ -180,7 +315,7 @@ async def test_one_failure_keeps_the_rest(monkeypatch):
     async def work(self, *_):
         if self.name == "asset":
             raise RuntimeError("secret detail")
-        return {"ok": 1}, ["t"]
+        return {"ok": 1}, ["t"], {}
 
     monkeypatch.setattr(specialist.Specialist, "work", work)
     state = await supervisor.build_graph(None).ainvoke(
@@ -208,7 +343,7 @@ async def test_only_the_selected_agents_work(monkeypatch):
 
     async def work(self, *_):
         worked.append(self.name)
-        return "found", ["t"]
+        return "found", ["t"], {}
 
     everyone = Plan(tasks=[Task(agent=name, task="x") for name in supervisor.SPECIALISTS])
 

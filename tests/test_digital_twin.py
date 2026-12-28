@@ -95,8 +95,11 @@ async def test_tools_read_what_was_seeded(monkeypatch):
             content = (await client.call_tool(tool, arguments)).structured_content
             return content["result"] if set(content) == {"result"} else content
 
-        assert len(await call("search_assets", type="Compressor")) == 6
-        assert [a["asset_id"] for a in await call("search_assets", status="alarm")] == [FAILING, "GT-401"]
+        assert len((await call("search_assets", type="Compressor"))["assets"]) == 6
+        for status in ("alarm", "running"):  # Also when the search itself leaves them out.
+            found = await call("search_assets", status=status)
+            assert [a["asset_id"] for a in found["all_in_alarm"]] == [FAILING, "GT-401"]
+            assert ([a["asset_id"] for a in found["assets"]] == [FAILING, "GT-401"]) == (status == "alarm")
         assert len((await call("get_asset", asset_id="tr-201"))["parts"]) == 5
 
         day = await call("get_telemetry", asset_id=FAILING, sensor="vibration")

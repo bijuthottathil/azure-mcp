@@ -48,7 +48,9 @@ async def test_tools_reach_the_databases():
             content = (await client.call_tool(name, arguments)).structured_content
             return content["result"] if set(content) == {"result"} else content
 
-        assert {a["asset_id"] for a in await call("digital_twin_search_assets", status="alarm")} == {
+        assert {
+            a["asset_id"] for a in (await call("digital_twin_search_assets", status="alarm"))["assets"]
+        } == {
             "CP-201",
             "GT-401",
         }
@@ -95,13 +97,15 @@ async def test_the_databases_are_connected():
             return content["result"] if set(content) == {"result"} else content
 
         machine = await call("digital_twin_get_asset", asset_id="CP-201")
-        able = await call(
+        found = await call(
             "databricks_find_repair_staff",
             certifications=machine["repair_certifications"],
             asset_id="CP-201",
             site=machine["site"],
         )
-        assert {one["name"] for one in able} == {"Priya Venkatesan", "Mateo Villanueva"}  # Not Jonas Eriksen.
+        able = found["may_repair"]
+        assert {one["name"] for one in able} == {"Priya Venkatesan", "Mateo Villanueva"}
+        assert "Jonas Eriksen" in {one["name"] for one in found["may_not_repair"]}
         assert all(int(one["earlier_jobs_on_asset"]) >= 1 for one in able)
         orders = {one["work_order_id"] for one in await call("databricks_get_work_orders", asset_id="CP-201")}
         events = (await call("digital_twin_get_asset_health", asset_id="CP-201"))["recent_events"]

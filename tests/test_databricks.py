@@ -48,12 +48,34 @@ async def test_repair_staff_need_every_certification(monkeypatch):
     def query(sql, **parameters):
         if sql == tables.CERTIFICATION_NAMES:
             return [{"name": "Lockout Tagout"}, {"name": "Rotating Equipment Maintenance"}]
+        if sql == tables.HELD:
+            assert set(re.findall(r":(\w+)", sql)) == set(parameters)
+            return held
         asked.update(sql=sql, **parameters)
-        return []
+        return [{"employee_id": "E-1", "name": "Able"}]
+
+    def has(employee_id, name, certification, expiry_date):
+        return {"employee_id": employee_id, "name": name, "site": "South Station",
+                "certification": certification, "expiry_date": expiry_date}  # fmt: skip
+
+    rotating, lockout = "Rotating Equipment Maintenance", "Lockout Tagout"
+    held = [
+        has("E-1", "Able", rotating, "2027-06-01"), has("E-1", "Able", lockout, "2027-06-01"),
+        has("E-2", "Expired", rotating, "2026-12-27"), has("E-2", "Expired", rotating, "2024-12-27"),
+        has("E-2", "Expired", lockout, "2026-12-28"),
+        has("E-3", "Half", lockout, "2027-06-01"),
+    ]  # fmt: skip
 
     monkeypatch.setattr(tables, "query", query)
     both = ["Rotating Equipment Maintenance", "lockout tagout ", "Lockout Tagout"]
-    await tools.find_repair_staff(both, asset_id="CP-201", site="south station")
+    found = await tools.find_repair_staff(
+        both, asset_id="CP-201", site="south station", on_date=date(2026, 12, 28)
+    )
+    assert [one["name"] for one in found["may_repair"]] == ["Able"]
+    assert [(one["name"], one["expired"], one["never_had"]) for one in found["may_not_repair"]] == [
+        ("Expired", [f"{rotating}, on 2026-12-27"], []),  # The last valid day is the expiry date itself.
+        ("Half", [], [rotating]),
+    ]
     assert (
         asked["certifications"] == "lockout tagout|rotating equipment maintenance" and asked["how_many"] == 2
     )

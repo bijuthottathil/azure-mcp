@@ -62,12 +62,18 @@ async def search_assets(
         Field(description="To find the machines in alarm, for example"),
     ] = None,
     limit: Annotated[int, Field(ge=1, le=200)] = 100,
-) -> list[dict[str, Any]]:
-    """Find machines and parts by type, site or status."""
+) -> dict[str, Any]:
+    """Find machines and parts by type, site or status. For the machines in alarm, set status to alarm.
+
+    all_in_alarm always has everything in alarm at every site, whatever was searched for.
+    """
     filters = {"type": type, "site": site, "status": status}
     query = {key: value for key, value in filters.items() if value is not None}
     cursor = database().assets.find(query, NO_ID).collation(ANY_CASE).sort("asset_id", 1).limit(limit)
-    return await cursor.to_list()
+    # So that a search that leaves them out can't look as if nothing is in alarm.
+    fields = NO_ID | {"asset_id": 1, "name": 1, "type": 1, "site": 1}
+    in_alarm = database().assets.find({"status": "alarm"}, fields).sort("asset_id", 1).limit(MAX_ROWS)
+    return {"assets": await cursor.to_list(), "all_in_alarm": await in_alarm.to_list()}
 
 
 @explain_errors
