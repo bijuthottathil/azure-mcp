@@ -11,5 +11,7 @@ for function in (
     tools.get_shift_roster,
     tools.find_certified_staff,
     tools.get_expiring_certifications,
+    tools.find_repair_staff,
+    tools.get_work_orders,
 ):
     server.tool(function, annotations=READ_ONLY)

@@ -55,10 +55,13 @@ async def find_asset(asset_id: str) -> dict[str, Any]:
 
 @explain_errors
 async def search_assets(
-    type: Annotated[str | None, Field(description="train, gas turbine, compressor, bearing or seal")] = None,
+    type: Literal["train", "gas turbine", "compressor", "bearing", "seal"] | None = None,
     site: str | None = None,
-    status: Annotated[str | None, Field(description="running, alarm or stopped")] = None,
-    limit: Annotated[int, Field(ge=1, le=100)] = 25,
+    status: Annotated[
+        Literal["running", "alarm", "stopped"] | None,
+        Field(description="To find the machines in alarm, for example"),
+    ] = None,
+    limit: Annotated[int, Field(ge=1, le=200)] = 100,
 ) -> list[dict[str, Any]]:
     """Find machines and parts by type, site or status."""
     filters = {"type": type, "site": site, "status": status}
@@ -69,7 +72,7 @@ async def search_assets(
 
 @explain_errors
 async def get_asset(asset_id: AssetId) -> dict[str, Any]:
-    """Get one asset with its design limits and latest readings, and every part below it."""
+    """Get one asset with its site, design limits and latest readings, the certifications a repair needs, and every part below it."""
     asset = await find_asset(asset_id)
     pipeline = [
         {"$match": {"asset_id": asset["asset_id"]}},
@@ -107,7 +110,12 @@ async def get_telemetry(
     asset = await find_asset(asset_id)
     match: dict[str, Any] = {"meta.asset_id": asset["asset_id"]}
     if sensor is not None:
-        match["meta.sensor"] = sensor.strip().lower()
+        wanted, known = sensor.strip().lower().replace(" ", "_"), list(asset.get("design_limits", {}))
+        if wanted not in known:
+            raise ToolError(
+                f"{asset['asset_id']} has no sensor with that name. It has: {', '.join(known) or 'none'}."
+            )
+        match["meta.sensor"] = wanted
     if end is None:
         newest = await database().telemetry.find_one(match, {"ts": 1}, sort=[("ts", -1)])
         if newest is None:

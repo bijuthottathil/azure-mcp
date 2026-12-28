@@ -62,6 +62,36 @@ CERTIFIED = f"""{_CERTIFICATIONS}
       AND (:certification IS NULL OR contains(lower(c.name), lower(:certification)))
     ORDER BY certification, e.site, name LIMIT :limit
 """
+REPAIR_STAFF = f"""
+    SELECT e.employee_id, concat_ws(' ', e.first_name, e.last_name) AS name, e.job_title, e.site,
+           h.certifications, s.shift_type AS shift, coalesce(s.on_call, false) AS on_call,
+           l.employee_id IS NOT NULL AS on_leave,
+           CAST(w.jobs AS string) AS earlier_jobs_on_asset, CAST(w.latest AS string) AS latest_job_on_asset
+    FROM {HR}.employees e
+    JOIN (SELECT employee_id, concat_ws(', ', sort_array(collect_set(name))) AS certifications
+          FROM {HR}.certifications
+          WHERE expiry_date >= CAST(:on_date AS date) AND array_contains(split(lower(:certifications), '[|]'), lower(name))
+          GROUP BY employee_id HAVING count(DISTINCT name) = :how_many) h ON h.employee_id = e.employee_id
+    LEFT JOIN {HR}.shifts s ON s.employee_id = e.employee_id AND s.shift_date = CAST(:on_date AS date)
+    LEFT JOIN (SELECT DISTINCT employee_id FROM {HR}.leave_requests
+               WHERE leave_type <> 'SICK' AND status = 'APPROVED'
+                 AND CAST(:on_date AS date) BETWEEN start_date AND end_date) l ON l.employee_id = e.employee_id
+    LEFT JOIN (SELECT assigned_to, count(*) AS jobs, max(completed_on) AS latest FROM {HR}.work_orders
+               WHERE status = 'COMPLETED' AND asset_id = upper(:asset_id) GROUP BY assigned_to) w
+           ON w.assigned_to = e.employee_id
+    WHERE e.status = 'ACTIVE' AND (:site IS NULL OR lower(e.site) = lower(:site))
+    ORDER BY e.site, name
+"""
+WORK_ORDERS = f"""
+    SELECT w.work_order_id, w.asset_id, w.site, w.work_type, w.priority, w.status, w.description,
+           concat_ws(' ', e.first_name, e.last_name) AS assigned_to, CAST(w.opened_on AS string) AS opened_on,
+           CAST(w.completed_on AS string) AS completed_on, CAST(w.labor_hours AS string) AS labor_hours
+    FROM {HR}.work_orders w LEFT JOIN {HR}.employees e ON e.employee_id = w.assigned_to
+    WHERE (:asset_id IS NULL OR w.asset_id = upper(:asset_id)) AND (:site IS NULL OR lower(w.site) = lower(:site))
+      AND (:status IS NULL OR w.status = :status)
+      AND (:name IS NULL OR contains(lower(concat_ws(' ', e.first_name, e.last_name)), lower(:name)))
+    ORDER BY w.opened_on DESC, w.work_order_id LIMIT :limit
+"""
 CERTIFICATION_NAMES = f"SELECT DISTINCT name FROM {HR}.certifications ORDER BY name"
 EXPIRING = f"""{_CERTIFICATIONS}
       AND c.expiry_date <= date_add(CAST(:today AS date), :days)

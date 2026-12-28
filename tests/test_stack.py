@@ -23,8 +23,9 @@ def gateway(agent: str) -> Client:
     ("agent", "count", "refused"),
     [
         ("asset", 4, "databricks_search_staff"),
-        ("hr", 5, "digital_twin_get_asset"),
-        ("developer", 9, "digital_twin_drop_everything"),
+        ("hr", 7, "digital_twin_get_asset"),
+        ("documents", 3, "databricks_search_staff"),
+        ("developer", 14, "digital_twin_drop_everything"),
     ],
 )
 async def test_each_agent_gets_only_its_tools(agent, count, refused):
@@ -47,7 +48,10 @@ async def test_tools_reach_the_databases():
             content = (await client.call_tool(name, arguments)).structured_content
             return content["result"] if set(content) == {"result"} else content
 
-        assert {a["asset_id"] for a in await call("digital_twin_search_assets", status="alarm")} == {"CP-201"}
+        assert {a["asset_id"] for a in await call("digital_twin_search_assets", status="alarm")} == {
+            "CP-201",
+            "GT-401",
+        }
         assert len((await call("digital_twin_get_asset", asset_id="tr-201"))["parts"]) == 5
         assert (
             len((await call("digital_twin_get_telemetry", asset_id="GT-101", sensor="speed"))["readings"])
@@ -68,18 +72,40 @@ async def test_databricks_tables():
             content = (await client.call_tool(f"databricks_{name}", arguments)).structured_content
             return content["result"] if set(content) == {"result"} else content
 
-        assert len(await call("search_staff")) == 24
+        assert len(await call("search_staff")) == 60
         assert {
             one["employment_type"] for one in await call("search_staff", employment_type="CONTRACTOR")
         } == {"CONTRACTOR"}
-        reports = await call("search_staff", manager="Solberg")
-        assert reports and {one["manager"] for one in reports} == {"Ingrid Solberg"}
+        reports = await call("search_staff", manager="Rahimi")
+        assert reports and {one["manager"] for one in reports} == {"Farah Rahimi"}
         due = await call("get_expiring_certifications", days=365)
         assert due and not {"email", "leave_type"} & set(due[0])
         assert "SICK" not in {one["leave_type"] for one in await call("get_leave_requests", limit=100)}
         with pytest.raises(ToolError, match="No certification has that name"):  # Not run as SQL.
             await call("find_certified_staff", certification="' OR 1=1 --")
         assert await call("search_staff", department="' OR 1=1 --") == []
+
+
+@pytest.mark.skipif(not DATABRICKS, reason="The staff tables aren't connected")
+async def test_the_databases_are_connected():
+    async with gateway("developer") as client:
+
+        async def call(name, **arguments):
+            content = (await client.call_tool(name, arguments)).structured_content
+            return content["result"] if set(content) == {"result"} else content
+
+        machine = await call("digital_twin_get_asset", asset_id="CP-201")
+        able = await call(
+            "databricks_find_repair_staff",
+            certifications=machine["repair_certifications"],
+            asset_id="CP-201",
+            site=machine["site"],
+        )
+        assert {one["name"] for one in able} == {"Priya Venkatesan", "Mateo Villanueva"}  # Not Jonas Eriksen.
+        assert all(int(one["earlier_jobs_on_asset"]) >= 1 for one in able)
+        orders = {one["work_order_id"] for one in await call("databricks_get_work_orders", asset_id="CP-201")}
+        events = (await call("digital_twin_get_asset_health", asset_id="CP-201"))["recent_events"]
+        assert {one["work_order_id"] for one in events if "work_order_id" in one} <= orders
 
 
 def ask(question: str, key: str | None = None) -> httpx2.Response:
@@ -98,3 +124,23 @@ def test_agents_work_together():
     assert "vibration is" in reply["answer"]
     reply = ask("Find the compressors").json()
     assert [step["agent"] for step in reply["steps"]] == ["asset"] and "CP-101" in reply["answer"]
+
+
+@pytest.mark.parametrize("selected", [["hr"], ["asset", "documents"]])
+def test_only_the_selected_agents_are_asked(selected):
+    given = {
+        "question": "What is wrong with CP-201, how do we fix it, and who is on call?",
+        "agents": selected,
+    }
+    reply = httpx2.post(AGENTS, headers={"X-API-Key": ENV["AGENTS_API_KEY"]}, json=given, timeout=120)
+    assert reply.status_code == 200
+    assert {step["agent"] for step in reply.json()["steps"]} <= set(selected)
+
+
+def test_the_web_page_asks_nothing_without_a_person_or_a_selection():
+    page = "http://localhost:8400"
+    given = {"question": "Who is on call?", "agents": ["hr"]}
+    if httpx2.get(f"{page}/api/me").json()["signIn"]:
+        assert httpx2.get(f"{page}/api/agents").status_code == 401
+        assert httpx2.post(f"{page}/api/ask", json=given).status_code == 401
+    assert httpx2.post(f"{page}/api/ask", json=given | {"agents": []}).status_code == 400

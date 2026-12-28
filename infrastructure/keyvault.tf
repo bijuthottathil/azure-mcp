@@ -16,13 +16,14 @@ resource "azurerm_role_assignment" "me" {
 }
 
 locals {
-  agents = ["asset", "hr"]
+  agents = ["asset", "hr", "documents"]
 
   # Environment variable => secret name in Key Vault.
   gateway_secrets = merge(
     { for agent in concat(local.agents, ["developer"]) : "GATEWAY_TOKEN_${upper(agent)}" => "gateway-token-${agent}" },
     { DIGITAL_TWIN_MONGODB_URI = "digital-twin-mongodb-uri" },
     contains(var.optional_secrets, "databricks-client-secret") ? { DATABRICKS_CLIENT_SECRET = "databricks-client-secret" } : {},
+    contains(var.optional_secrets, "openai-api-key") ? { OPENAI_API_KEY = "openai-api-key" } : {}, # To search the documents.
   )
   agents_secrets = merge(
     { for agent in local.agents : "GATEWAY_TOKEN_${upper(agent)}" => "gateway-token-${agent}" },

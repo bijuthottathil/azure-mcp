@@ -10,7 +10,9 @@ from .specialist import Specialist
 ASSET_ID = re.compile(r"\b(?:TR|GT|CP)-\d{3}(?:-[A-Z]+)?\b", re.IGNORECASE)
 TROUBLE = re.compile(r"\b(?:troubl|alarm|fail|problem|wrong|unhealthy|risk)", re.IGNORECASE)
 TYPES = ("gas turbine", "compressor", "bearing", "seal", "train")
-SITES = ("North Station", "South Station")
+SITES = (
+    "North Station", "South Station", "East Station", "West Station", "Central Station", "Harbor Station",
+)  # fmt: skip
 
 
 async def look_up(gateway: Gateway, asset_id: str) -> dict[str, Any]:
@@ -36,6 +38,9 @@ async def scripted(gateway: Gateway, task: str, _: str) -> Any:
 
 agent = Specialist(
     "asset",
-    "You look up turbines, compressors and their parts: readings, health and events.",
+    "You look up turbines, compressors and their parts: readings, health, events, site, and the certifications that a "
+    "repair needs. You don't have work orders or people.",
     scripted,
+    title="MongoDB agent",
+    about="Machines: readings, alarms, health and events",
 )

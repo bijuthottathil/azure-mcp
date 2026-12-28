@@ -29,7 +29,7 @@ def test_writing_needs_the_tool_named_in_full():
 async def test_every_tool_is_marked_read_only():
     for server in SERVERS.values():
         tools = await server.list_tools()
-        assert len(tools) >= 4
+        assert len(tools) >= 3
         assert all(t.annotations.read_only_hint for t in tools)
 
 
@@ -40,6 +40,8 @@ async def test_only_hr_and_the_developer_see_staff():
         "get_shift_roster",
         "find_certified_staff",
         "get_expiring_certifications",
+        "find_repair_staff",
+        "get_work_orders",
     }
     tools = {t.name: t for t in await SERVERS["databricks"].list_tools()}
     assert staff <= set(tools)

@@ -14,14 +14,14 @@ async def test_staff_tools_refuse_an_unknown_site(monkeypatch):
     monkeypatch.setattr(tables, "query", lambda _, **parameters: asked.append(parameters["site"]) or [])
     for tool in (
         tools.search_staff, tools.get_leave_requests, tools.get_shift_roster, tools.find_certified_staff,
-        tools.get_expiring_certifications,
+        tools.get_expiring_certifications, tools.get_work_orders,
     ):  # fmt: skip
-        with pytest.raises(ToolError, match="Station Alpha, Station Bravo, Station Charlie"):
-            await tool(site="South Station")
+        with pytest.raises(ToolError, match="North Station, South Station, East Station, West Station"):
+            await tool(site="Station Alpha")
         assert asked == []
-        for site in ("station bravo", "", None):
+        for site in ("south station", "", None):
             await tool(site=site)
-        assert asked == ["Station Bravo", None, None]
+        assert asked == ["South Station", None, None]
         asked.clear()
 
 
@@ -40,6 +40,27 @@ async def test_an_unknown_certification_is_not_an_empty_answer(monkeypatch):
         await tools.find_certified_staff(certification="compressor CP-201 repair")
     assert await tools.find_certified_staff(certification="lockout") == []  # Real, but nobody has it.
     assert await tools.find_certified_staff() == []
+
+
+async def test_repair_staff_need_every_certification(monkeypatch):
+    asked = {}
+
+    def query(sql, **parameters):
+        if sql == tables.CERTIFICATION_NAMES:
+            return [{"name": "Lockout Tagout"}, {"name": "Rotating Equipment Maintenance"}]
+        asked.update(sql=sql, **parameters)
+        return []
+
+    monkeypatch.setattr(tables, "query", query)
+    both = ["Rotating Equipment Maintenance", "lockout tagout ", "Lockout Tagout"]
+    await tools.find_repair_staff(both, asset_id="CP-201", site="south station")
+    assert (
+        asked["certifications"] == "lockout tagout|rotating equipment maintenance" and asked["how_many"] == 2
+    )
+    assert asked["site"] == "South Station"
+    assert set(re.findall(r":(\w+)", asked.pop("sql"))) == set(asked)
+    with pytest.raises(ToolError, match="No certification has that name"):
+        await tools.find_repair_staff(["Lockout Tagout", "Welding"])
 
 
 @pytest.fixture

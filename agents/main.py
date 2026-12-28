@@ -1,27 +1,36 @@
 """The agents' web service: POST /ask. Open /docs in a browser to try it."""
 
-import hmac
 import logging
 import os
-from typing import Any
+from typing import Annotated, Any
 
 import uvicorn
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Security
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
 
-from .supervisor import build_graph, load_model
+from .supervisor import SPECIALISTS, AgentName, build_graph, load_model
+from .users import Caller, Callers, create_verifier
 
-key_header = APIKeyHeader(name="X-API-Key")
-
-
-def check_key(given: str = Depends(key_header)) -> None:
-    if not hmac.compare_digest(given.encode(), os.environ["AGENTS_API_KEY"].encode()):
-        raise HTTPException(401, "Wrong X-API-Key.")
+logger = logging.getLogger(__name__)
+key_header = APIKeyHeader(
+    name="X-API-Key", auto_error=False
+)  # Adds Authorize to /docs. Callers does the check.
 
 
 class Question(BaseModel):
     question: str = Field(min_length=3, max_length=2000, examples=["What should I do about CP-201?"])
+    agents: list[AgentName] | None = Field(
+        None,
+        min_length=1,
+        description="Only these agents may work on it. All that you may use when left out.",
+    )
+
+
+class Agent(BaseModel):
+    name: str
+    title: str
+    about: str
 
 
 class Step(BaseModel):
@@ -42,14 +51,28 @@ def create_app() -> FastAPI:
     model = load_model()
     graph = build_graph(model)
     app = FastAPI(title="Digital twin agents")
+    callers = Callers(os.environ["AGENTS_API_KEY"], create_verifier())
+    Who = Annotated[Caller, Depends(callers)]
 
     @app.get("/healthz")
     async def healthz() -> str:
         return "ok"
 
-    @app.post("/ask", dependencies=[Depends(check_key)])
-    async def ask(body: Question) -> Answer:
-        state: dict[str, Any] = await graph.ainvoke({"question": body.question})
+    @app.get("/agents", dependencies=[Security(key_header)])
+    async def agents(caller: Who) -> list[Agent]:
+        mine = [SPECIALISTS[name] for name in caller.may_use]
+        return [Agent(name=a.name, title=a.title, about=a.about) for a in mine]
+
+    @app.post("/ask", dependencies=[Security(key_header)])
+    async def ask(body: Question, caller: Who) -> Answer:
+        chosen = body.agents or list(caller.may_use)
+        if not chosen or not set(chosen) <= set(caller.may_use):
+            logger.warning("who=%s asked for agents=%s outcome=refused", caller.who, chosen)
+            raise HTTPException(403, "You may not use all of these agents.")
+        logger.info("who=%s agents=%s", caller.who, chosen)
+        state: dict[str, Any] = await graph.ainvoke(
+            {"question": body.question, "allowed": chosen, "may_use": list(caller.may_use)}
+        )
         return Answer(
             answer=state["answer"],
             mode=f"model {os.environ['MODEL']}" if model else "scripted, no model",

@@ -1,5 +1,6 @@
 .env
 .env.*
+/documents/
 !.env.example
 .claude/settings.local.json
 .venv/
@@ -12,3 +13,5 @@ __pycache__/
 *.tfplan
 .DS_Store
 evals/results/
+node_modules/
+/web/dist/

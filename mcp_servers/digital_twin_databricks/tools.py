@@ -1,4 +1,4 @@
-"""Staff, leave, shifts and certifications, from Databricks tables."""
+"""Staff, leave, shifts, certifications and work orders, from Databricks tables."""
 
 import logging
 from datetime import date
@@ -12,25 +12,24 @@ from . import tables
 
 logger = logging.getLogger(__name__)
 StaffName = Annotated[str | None, Field(max_length=100, description="All or part of a person's name")]
-SITES = ("Station Alpha", "Station Bravo", "Station Charlie")
+SITES = (
+    "North Station", "South Station", "East Station", "West Station", "Central Station", "Harbor Station",
+)  # fmt: skip
 StaffSite = Annotated[
     str | None,
-    Field(description=f"Where staff work: {', '.join(SITES)}. Not a machine's site. All when left out"),
+    Field(description=f"{', '.join(SITES)}. The same names as for machines. All when left out"),
 ]
 
 
 def _known_site(site: str | None) -> str | None:
-    """Machines have other site names, and an empty list would look as if nobody works there."""
+    """An empty list would look as if nobody works there."""
     wanted = (site or "").strip()
     if not wanted:
         return None
     for known in SITES:
         if known.lower() == wanted.lower():
             return known
-    raise ToolError(
-        f"No staff site has that name. The staff sites are {', '.join(SITES)}. It isn't known which of them "
-        "serves a machine's site, so don't guess: leave site out to search all of them, and say where each person works."
-    )
+    raise ToolError(f"No site has that name. The sites are {', '.join(SITES)}.")
 
 
 async def _query(sql: str, **parameters: Any) -> list[dict[str, Any]]:
@@ -50,6 +49,17 @@ async def _query(sql: str, **parameters: Any) -> list[dict[str, Any]]:
     except Exception as error:
         logger.exception("Databricks query failed")
         raise ToolError(f"Databricks couldn't answer ({type(error).__name__}).") from error
+
+
+async def _certification_names() -> list[str]:
+    return [row["name"] for row in await _query(tables.CERTIFICATION_NAMES)]
+
+
+def _no_such_certification(names: list[str]) -> ToolError:
+    return ToolError(
+        f"No certification has that name, so this doesn't mean that nobody is qualified. They are: "
+        f"{', '.join(names)}. Search again with the closest one, and say which one you used."
+    )
 
 
 async def search_staff(
@@ -107,9 +117,12 @@ async def get_shift_roster(
     site: StaffSite = None,
     start: Annotated[date | None, Field(description="First day. Today when left out")] = None,
     days: Annotated[int, Field(ge=1, le=14)] = 1,
-    shift_type: Literal["DAY", "NIGHT"] | None = None,
+    shift_type: Annotated[
+        Literal["DAY", "NIGHT"] | None,
+        Field(description="Both when left out. Leave it out unless one was asked for"),
+    ] = None,
     on_call: bool | None = None,
-    limit: Annotated[int, Field(ge=1, le=200)] = 50,
+    limit: Annotated[int, Field(ge=1, le=250)] = 250,
 ) -> list[dict[str, Any]]:
     """List which technicians and operators are on shift, and who is on call.
 
@@ -141,20 +154,19 @@ async def find_certified_staff(
     on_date: Annotated[date | None, Field(description="Day of the job. Today when left out")] = None,
     limit: Annotated[int, Field(ge=1, le=100)] = 50,
 ) -> list[dict[str, Any]]:
-    """List active staff whose certification is still valid on a day. It doesn't say whether they are on shift."""
+    """List active staff whose certification is still valid on a day. It doesn't say whether they are on shift.
+
+    For who may repair a machine, use find_repair_staff instead: that needs several certifications at once.
+    """
     day = (on_date or date.today()).isoformat()
     wanted = (certification or "").strip() or None
     found = await _query(
         tables.CERTIFIED, name=name, certification=wanted, site=site, on_date=day, limit=limit
     )
     if wanted and not found:  # Nobody has it, or there is no such certification?
-        names = [row["name"] for row in await _query(tables.CERTIFICATION_NAMES)]
+        names = await _certification_names()
         if not any(wanted.lower() in known.lower() for known in names):
-            raise ToolError(
-                f"No certification has that name, so this doesn't mean that nobody is qualified. They are: "
-                f"{', '.join(names)}. Search again with the closest one, and say which one you used. "
-                "None is for a single machine."
-            )
+            raise _no_such_certification(names)
     return found
 
 
@@ -170,3 +182,60 @@ async def get_expiring_certifications(
         tables.EXPIRING, today=today.isoformat(), days=days, name=name, site=site, limit=limit
     )
     return [row | {"expired": row["expiry_date"] < today.isoformat()} for row in found]
+
+
+async def find_repair_staff(
+    certifications: Annotated[
+        list[str],
+        Field(
+            min_length=1,
+            max_length=10,
+            description="Full names of everything the machine's repair_certifications lists. A person must hold all of them",
+        ),
+    ],
+    asset_id: Annotated[
+        str | None, Field(description="The machine, such as CP-201, to see who worked on it before")
+    ] = None,
+    site: StaffSite = None,
+    on_date: Annotated[date | None, Field(description="Day of the repair. Today when left out")] = None,
+) -> list[dict[str, Any]]:
+    """Find who may repair a machine: active staff with every certification valid that day.
+
+    Says for each whether they are on shift, on call or on leave that day, and their earlier jobs on the machine.
+    Give the machine's site to get only the people who work there.
+    """
+    known = {name.lower(): name for name in await _certification_names()}
+    wanted = {one.strip().lower() for one in certifications}
+    if not wanted <= set(known):
+        raise _no_such_certification(list(known.values()))
+    return await _query(
+        tables.REPAIR_STAFF,
+        certifications="|".join(sorted(wanted)),
+        how_many=len(wanted),
+        asset_id=(asset_id or "").strip(),
+        site=site,
+        on_date=(on_date or date.today()).isoformat(),
+    )
+
+
+async def get_work_orders(
+    asset_id: Annotated[
+        str | None, Field(description="The machine, such as CP-201. All when left out")
+    ] = None,
+    status: Literal["OPEN", "IN_PROGRESS", "COMPLETED"] | None = None,
+    name: StaffName = None,
+    site: StaffSite = None,
+    limit: Annotated[int, Field(ge=1, le=100)] = 50,
+) -> list[dict[str, Any]]:
+    """List maintenance work on machines, newest first: what was done, when, and who did it or has it now.
+
+    An empty assigned_to means that nobody has the work order yet.
+    """
+    return await _query(
+        tables.WORK_ORDERS,
+        asset_id=(asset_id or "").strip() or None,
+        status=status,
+        name=name,
+        site=site,
+        limit=limit,
+    )

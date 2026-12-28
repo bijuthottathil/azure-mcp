@@ -6,7 +6,11 @@ tools = ["digital_twin_*"]
 
 [agents.hr]
 tools = ["databricks_search_staff", "databricks_get_leave_requests", "databricks_get_shift_roster",
-         "databricks_find_certified_staff", "databricks_get_expiring_certifications"]
+         "databricks_find_certified_staff", "databricks_get_expiring_certifications",
+         "databricks_find_repair_staff", "databricks_get_work_orders"]
+
+[agents.documents]
+tools = ["documents_*"]
 
 # For you: MCP Inspector, Claude or VS Code.
 [agents.developer]

@@ -31,6 +31,10 @@ class Specialist:
     does: str
     scripted: Scripted
     """What it does when there is no model: fixed tool calls, chosen by keywords."""
+    title: str
+    """What people call it, on the web page and in answers."""
+    about: str
+    """What it knows, in a few words, for the web page."""
 
     async def work(self, task: str, context: str, model: BaseChatModel | None) -> tuple[Any, list[str]]:
         """Do the task. Returns what was found and the names of the tools that were called."""

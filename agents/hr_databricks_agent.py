@@ -5,22 +5,22 @@ from collections import Counter
 from datetime import date, timedelta
 from typing import Any
 
+from .asset_mongodb_agent import ASSET_ID, SITES
 from .gateway_client import Gateway
 from .specialist import Specialist
 
 STAFF = re.compile(
     r"\b(?:who(?:'s)?\b|shifts?\b|roster|on[ -]call\b|staff|employee|certifi|qualified|technicians?\b|electricians?\b"
-    r"|mechanics?\b|operators\b|contractors?\b|departments?\b|managers?\b|people\b|personnel|crew|(?<!\d )hr\b"
+    r"|mechanics?\b|work orders?\b|operators\b|contractors?\b|departments?\b|managers?\b|people\b|personnel|crew|(?<!\d )hr\b"
     r"|on leave\b|leave requests?\b|(?:annual|parental|latest) leave\b|sick\b|vacation|salar|working (?:today|tonight|tomorrow))",
     re.IGNORECASE,
 )
 PRIVATE = re.compile(r"\b(?:sick|salar|paid\b|e-?mail|phone|hired?\b)", re.IGNORECASE)
 LEAVE = re.compile(r"\b(?:leave|vacations?|holidays?)\b", re.IGNORECASE)
-SITES = ("Station Alpha", "Station Bravo", "Station Charlie")
 EXPIRY = ("expir", "renew", "lapse", "out of date")
 ROSTER = re.compile(r"\b(?:shifts?|roster|on[ -]call|working|today|tonight|tomorrow)\b", re.IGNORECASE)
 CERTIFICATES = (
-    "lockout", "vibration monitoring", "vibration analyst category", "rotating equipment maintenance",
+    "lockout", "vibration analyst category", "rotating equipment maintenance", "gas turbine maintenance",
     "high voltage", "gas compression", "h2s", "first aid", "incident investigation",
 )  # fmt: skip
 # Word in the question: part of the job title.
@@ -40,7 +40,7 @@ MONTH_DAY = re.compile(rf"\b({'|'.join(MONTHS)})[a-z]* (\d{{1,2}})(?:st|nd|rd|th
 CANT = "I can't answer that: the HR tools don't give sick leave, pay, hire dates or contact details."
 HELP = (
     "I couldn't tell which staff information you want. I can say who is on shift, on call or on leave, who is certified, which "
-    "certifications expire, and who works at a site or in a department."
+    "certifications expire, who works at a site or in a department, and which work orders there are."
 )
 
 
@@ -105,6 +105,10 @@ async def scripted(gateway: Gateway, task: str, _: str) -> Any:
     text = task.lower()
     if PRIVATE.search(task):
         return CANT
+    if "work order" in text:
+        machine = ASSET_ID.search(task)
+        return {"work orders": await gateway.call(
+            "databricks_get_work_orders", {"asset_id": machine[0]} if machine else {})}  # fmt: skip
     staff = await gateway.call("databricks_search_staff", {})
     person = next(
         (
@@ -176,7 +180,12 @@ async def scripted(gateway: Gateway, task: str, _: str) -> Any:
 agent = Specialist(
     "hr",
     "You look up staff: who works where, their job, department and manager, leave requests, who is on shift or on "
-    "call, who is certified for a job, and which certifications expire soon. You can't see sick leave, pay or "
+    "call, who is certified for a job, which certifications expire soon, work orders on machines, and who may repair a "
+    "machine. For that, use find_repair_staff with the machine's site and the "
+    "certifications its repair needs, and say for each person whether they are on shift, on call or on leave."
+    " Give every person that a tool returns, and don't shorten lists. You can't see sick leave, pay or "
     "contact details.",
     scripted,
+    title="Databricks agent",
+    about="Staff: shifts, leave, certifications and work orders",
 )

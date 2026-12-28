@@ -10,8 +10,10 @@ services:
       TZ: ${TZ:-UTC}
       GATEWAY_TOKEN_ASSET: ${GATEWAY_TOKEN_ASSET}
       GATEWAY_TOKEN_HR: ${GATEWAY_TOKEN_HR:-}
+      GATEWAY_TOKEN_DOCUMENTS: ${GATEWAY_TOKEN_DOCUMENTS:-}
       GATEWAY_TOKEN_DEVELOPER: ${GATEWAY_TOKEN_DEVELOPER}
       DIGITAL_TWIN_MONGODB_URI: ${DIGITAL_TWIN_MONGODB_URI:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}  # To search the documents by meaning.
       DATABRICKS_MCP_URL: ${DATABRICKS_MCP_URL:-}
       DATABRICKS_MCP_TOKEN: ${DATABRICKS_MCP_TOKEN:-}
       DATABRICKS_WAREHOUSE_ID: ${DATABRICKS_WAREHOUSE_ID:-}
@@ -33,7 +35,10 @@ services:
       GATEWAY_URL: http://gateway:8200/mcp
       GATEWAY_TOKEN_ASSET: ${GATEWAY_TOKEN_ASSET}
       GATEWAY_TOKEN_HR: ${GATEWAY_TOKEN_HR:-}
+      GATEWAY_TOKEN_DOCUMENTS: ${GATEWAY_TOKEN_DOCUMENTS:-}
       AGENTS_API_KEY: ${AGENTS_API_KEY}
+      SIGN_IN_TENANT_ID: ${SIGN_IN_TENANT_ID:-}  # To check who is asking from the web page.
+      SIGN_IN_CLIENT_ID: ${SIGN_IN_CLIENT_ID:-}
       MODEL: ${MODEL:-}
       LOG_TOOL_ARGUMENTS: ${LOG_TOOL_ARGUMENTS:-}
       TZ: ${TZ:-UTC}
@@ -43,6 +48,26 @@ services:
     depends_on:
       gateway: { condition: service_healthy }
     healthcheck: *health
+
+  # The web page: http://localhost:8400. Without WEB_SIGN_IN=entra, anyone on this computer may use every agent.
+  web:
+    build: ./web
+    image: azure-mcp-platform-web
+    environment:
+      PORT: "8400"
+      AGENTS_URL: http://agents:8300
+      AGENTS_API_KEY: ${AGENTS_API_KEY}  # Used only when sign-in is off.
+      PAGE_URL: http://localhost:8400
+      SIGN_IN: ${WEB_SIGN_IN:-off}
+      SIGN_IN_TENANT_ID: ${SIGN_IN_TENANT_ID:-}
+      SIGN_IN_CLIENT_ID: ${SIGN_IN_CLIENT_ID:-}
+    ports: ["127.0.0.1:8400:8400"]
+    depends_on:
+      agents: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8400/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      retries: 20
 
   # Answers questions in Slack. Off unless you ask for it: docker compose --profile slack up -d
   slack:
