@@ -1,4 +1,5 @@
-FROM node:24-alpine AS build
+# Builds on your own kind of computer, because the built page is the same on all of them.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS build
 WORKDIR /web
 COPY package.json package-lock.json ./
 RUN npm ci --no-fund --no-audit

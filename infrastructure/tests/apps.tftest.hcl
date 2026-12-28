@@ -103,3 +103,64 @@ run "slack_needs_channel_ids" {
   }
   expect_failures = [var.slack_channels]
 }
+
+run "no_web_page_unless_asked" {
+  command = plan
+  variables {
+    web_sign_in_client_id = ""
+  }
+  assert {
+    condition     = length(azurerm_container_app.web) == 0 && !contains(keys(azurerm_user_assigned_identity.app), "web")
+    error_message = "Without a sign-in app there must be no web page and no identity for it."
+  }
+  assert {
+    condition     = length([for e in azurerm_container_app.agents[0].template[0].container[0].env : e if startswith(e.name, "SIGN_IN")]) == 0
+    error_message = "Without a web page the agents must not accept people's tokens."
+  }
+}
+
+run "web_page" {
+  command = plan
+  variables {
+    web_sign_in_client_id = "11111111-1111-1111-1111-111111111111"
+  }
+  override_resource {
+    target          = azurerm_container_app_environment.this
+    override_during = plan
+    values = {
+      id             = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.App/managedEnvironments/env"
+      default_domain = "example.test"
+    }
+  }
+  assert {
+    condition     = azurerm_container_app.web[0].template[0].min_replicas == 1 && azurerm_container_app.web[0].template[0].max_replicas == 1
+    error_message = "Exactly one copy must run, because sign-ins are in its memory."
+  }
+  assert {
+    condition     = contains([for e in azurerm_container_app.web[0].template[0].container[0].env : e.value if e.name == "PAGE_URL"], "https://mcp-poc-web.example.test")
+    error_message = "The page needs its own address."
+  }
+  assert {
+    condition     = contains([for e in azurerm_container_app.web[0].template[0].container[0].env : e.value if e.name == "SIGN_IN"], "entra")
+    error_message = "Sign-in must be on."
+  }
+  assert {
+    condition     = length(azurerm_container_app.web[0].secret) == 0 && length([for a in values(local.access) : a if a.app == "web"]) == 0
+    error_message = "The page must not get any secret, above all not the agents' key."
+  }
+  assert {
+    condition = alltrue([
+      for app in [azurerm_container_app.web[0], azurerm_container_app.agents[0]] :
+      contains([for e in app.template[0].container[0].env : e.value if e.name == "SIGN_IN_CLIENT_ID"], "11111111-1111-1111-1111-111111111111")
+    ])
+    error_message = "The page and the agents must use the same sign-in app."
+  }
+}
+
+run "web_page_needs_a_client_id" {
+  command = plan
+  variables {
+    web_sign_in_client_id = "Digital Twin Assistant"
+  }
+  expect_failures = [var.web_sign_in_client_id]
+}

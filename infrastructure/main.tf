@@ -86,6 +86,16 @@ variable "slack_channels" {
   }
 }
 
+variable "web_sign_in_client_id" {
+  description = "The sign-in app's ID, SIGN_IN_CLIENT_ID from infrastructure/signin. Empty means no web page in Azure. Needs the web page's image."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.web_sign_in_client_id == "" || can(regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", var.web_sign_in_client_id))
+    error_message = "Use the sign-in app's client ID, such as 00000000-0000-0000-0000-000000000000."
+  }
+}
+
 variable "time_zone" {
   description = "For questions about today, such as America/Chicago."
   type        = string
@@ -132,6 +142,11 @@ output "key_vault" {
 
 output "agents_url" {
   value = var.deploy_apps ? "https://${azurerm_container_app.agents[0].ingress[0].fqdn}/docs" : "not deployed yet"
+}
+
+# Known before the page runs, because the sign-in app must accept it first: see azure_page_url in signin/main.tf.
+output "web_url" {
+  value = local.web_enabled ? local.web_url : "no web page in Azure"
 }
 
 output "gateway_url" {

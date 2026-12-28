@@ -15,6 +15,14 @@ resource "azurerm_container_app_environment" "this" {
 locals {
   image = "${azurerm_container_registry.this.login_server}/azure-mcp-platform:${var.image_tag}"
 
+  # The page must know its own address, and an app can't refer to itself. Azure makes it from these two.
+  web_enabled = var.web_sign_in_client_id != ""
+  web_url     = "https://${var.name}-web.${azurerm_container_app_environment.this.default_domain}"
+  sign_in_settings = local.web_enabled ? {
+    SIGN_IN_TENANT_ID = data.azurerm_client_config.me.tenant_id
+    SIGN_IN_CLIENT_ID = var.web_sign_in_client_id
+  } : {}
+
   gateway_settings = merge(
     { PORT = "8200", TZ = var.time_zone },
     var.databricks == null ? {} : {
@@ -136,12 +144,12 @@ resource "azurerm_container_app" "agents" {
       cpu     = 0.5
       memory  = "1Gi"
       dynamic "env" {
-        for_each = {
+        for_each = merge(local.sign_in_settings, {
           PORT        = "8300"
           TZ          = var.time_zone
           MODEL       = var.model
           GATEWAY_URL = "https://${azurerm_container_app.gateway[0].ingress[0].fqdn}/mcp"
-        }
+        })
         content {
           name  = env.key
           value = env.value
@@ -221,4 +229,62 @@ resource "azurerm_container_app" "slack" {
     }
   }
   depends_on = [azurerm_role_assignment.pull, azurerm_role_assignment.secret]
+}
+
+# The web page. Anyone can open it, but only people with a role can sign in, and the agents check every question.
+resource "azurerm_container_app" "web" {
+  count                        = var.deploy_apps && local.web_enabled ? 1 : 0
+  name                         = "${var.name}-web"
+  resource_group_name          = azurerm_resource_group.this.name
+  container_app_environment_id = azurerm_container_app_environment.this.id
+  revision_mode                = "Single"
+  workload_profile_name        = "Consumption"
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.app["web"].id]
+  }
+  registry {
+    server   = azurerm_container_registry.this.login_server
+    identity = azurerm_user_assigned_identity.app["web"].id
+  }
+
+  ingress {
+    external_enabled = true
+    target_port      = 8400
+    traffic_weight {
+      latest_revision = true
+      percentage      = 100
+    }
+  }
+
+  template {
+    # Always one: it keeps who is signed in in its memory, so stopping it or adding a second would sign people out.
+    min_replicas = 1
+    max_replicas = 1
+    container {
+      name   = "web"
+      image  = "${azurerm_container_registry.this.login_server}/azure-mcp-platform-web:${var.image_tag}"
+      cpu    = 0.25
+      memory = "0.5Gi"
+      dynamic "env" {
+        for_each = merge(local.sign_in_settings, {
+          PORT       = "8400"
+          SIGN_IN    = "entra"
+          PAGE_URL   = local.web_url
+          AGENTS_URL = "https://${azurerm_container_app.agents[0].ingress[0].fqdn}"
+        })
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+      readiness_probe {
+        transport = "HTTP"
+        port      = 8400
+        path      = "/healthz"
+      }
+    }
+  }
+  depends_on = [azurerm_role_assignment.pull]
 }

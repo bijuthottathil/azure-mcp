@@ -35,6 +35,16 @@ variable "page_url" {
   default     = "http://localhost:8400"
 }
 
+variable "azure_page_url" {
+  description = "Where the web page is in Azure: terraform -chdir=infrastructure output -raw web_url. Empty when it isn't there."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.azure_page_url == "" || can(regex("^https://[a-z0-9.-]+$", var.azure_page_url))
+    error_message = "Start with https:// and leave out the last slash."
+  }
+}
+
 variable "user_roles" {
   description = "Who may use which agents: each person's sign-in name and their roles. The people must exist already."
   type        = map(set(string))
@@ -70,7 +80,7 @@ resource "azuread_application" "this" {
 
   # No secret: the page proves with a one-time code (PKCE) that it started the sign-in.
   public_client {
-    redirect_uris = ["${var.page_url}/auth/callback"]
+    redirect_uris = [for url in compact([var.page_url, var.azure_page_url]) : "${url}/auth/callback"]
   }
 
   api {

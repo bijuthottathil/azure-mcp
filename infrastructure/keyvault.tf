@@ -40,6 +40,7 @@ locals {
   secrets = merge(
     { gateway = local.gateway_secrets, agents = local.agents_secrets },
     local.slack_enabled ? { slack = local.slack_secrets } : {},
+    local.web_enabled ? { web = {} } : {}, # Needs none: people sign in with their own token.
   )
 
   access = merge([

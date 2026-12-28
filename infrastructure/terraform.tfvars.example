@@ -10,6 +10,9 @@ subscription_id = "<your subscription ID>"
 # The Slack bot. Also needs slack-bot-token and slack-app-token in Key Vault.
 # slack_channels = ["<channel ID>"]
 
+# The web page. The ID is SIGN_IN_CLIENT_ID in .env, from infrastructure/signin.
+# web_sign_in_client_id = "<client ID>"
+
 # databricks = {
 #   host         = "https://<workspace address>"
 #   client_id    = "<service principal's application ID>"
