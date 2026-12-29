@@ -128,7 +128,8 @@ async def test_the_model_cannot_choose_what_a_repair_needs(monkeypatch):
         asked.append(arguments)
         return SimpleNamespace(structured_content={"may_repair": []})
 
-    gateway = Gateway("hr", {"CP-201": ["Rotating Equipment Maintenance", "Lockout Tagout"]})
+    needs = ["Rotating Equipment Maintenance", "Lockout Tagout"]
+    gateway = Gateway("hr", {"CP-201": {"certifications": needs, "site": "South Station"}})
     gateway._client = SimpleNamespace(call_tool=call_tool)
     only_one = {"certifications": ["Rotating Equipment Maintenance"]}
     for machine in ({}, {"asset_id": None}, {"asset_id": "GT-101"}):
@@ -137,6 +138,60 @@ async def test_the_model_cannot_choose_what_a_repair_needs(monkeypatch):
     assert asked == [] and gateway.calls == []
     await gateway.call("databricks_find_repair_staff", only_one | {"asset_id": "cp-201"})
     assert asked[0]["certifications"] == ["Rotating Equipment Maintenance", "Lockout Tagout"]
+
+
+async def test_the_model_cannot_guess_where_a_machine_is(monkeypatch):
+    """It once looked for repair staff at another site, and said that nobody could be found."""
+    monkeypatch.setenv("GATEWAY_TOKEN_HR", "t")
+    asked = []
+
+    async def call_tool(_, arguments):
+        asked.append(arguments.get("site"))
+        return SimpleNamespace(structured_content={"may_repair": []})
+
+    gateway = Gateway("hr", {"GT-401": {"certifications": ["A"], "site": "West Station"}})
+    gateway._client = SimpleNamespace(call_tool=call_tool)
+    with pytest.raises(ToolError, match="GT-401 is at West Station, not at Harbor Station"):
+        await gateway.call("databricks_find_repair_staff", {"asset_id": "GT-401", "site": "Harbor Station"})
+    assert asked == [] and gateway.kept == []
+    for site in ("West Station", " west station", None):
+        await gateway.call("databricks_find_repair_staff", {"asset_id": "GT-401", "site": site})
+    assert len(asked) == 3
+
+
+async def test_an_agent_is_told_where_the_machine_is(monkeypatch):
+    seen = []
+
+    class FakeGateway:
+        def __init__(self, agent, needs):
+            self.needs, self.calls, self.kept, self.passages = needs, [], [], []
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_): ...
+
+        async def tools(self):
+            return ["a tool"]
+
+    class FakeAgent:
+        async def ainvoke(self, given, _):
+            seen.append(given["messages"][0]["content"])
+            return {"messages": [AIMessage("Found.")]}
+
+    monkeypatch.setattr(specialist, "Gateway", FakeGateway)
+    monkeypatch.setattr(specialist, "create_agent", lambda *_, **__: FakeAgent())
+    hr = supervisor.SPECIALISTS["hr"]
+    await hr.work(
+        "Who may repair it?", "", object(), {"GT-401": {"certifications": ["A"], "site": "West Station"}}
+    )
+    await hr.work("Who is on call?", "", object(), {})
+    assert "GT-401 is at West Station." in seen[0] and seen[1] == "Who is on call?"
+
+
+def test_the_planner_knows_who_has_work_orders():
+    """With only the hr agent selected, a question about work orders was once refused."""
+    assert "- hr: You look up staff and work orders." in supervisor.plan_prompt(["hr"])
 
 
 async def test_steps_for_another_part_are_withheld():

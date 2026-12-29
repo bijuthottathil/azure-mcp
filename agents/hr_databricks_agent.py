@@ -177,9 +177,9 @@ async def scripted(gateway: Gateway, task: str, _: str) -> Any:
 
 agent = Specialist(
     "hr",
-    "You look up staff: who works where, their job, department and manager, leave requests, who is on shift or on "
-    "call, who is certified for a job, which certifications expire soon, work orders on machines, and who may repair a "
-    "machine. For that, use find_repair_staff with the machine's ID and site, and say for each person whether they are on shift, on call or on leave. Use it too when "
+    "You look up staff and work orders. Staff: who works where, their job, department and manager, leave requests, who is on shift "
+    "or on call, who is certified for a job, and which certifications expire soon. Work orders: which are open, on which machine, "
+    "and who has them. You also look up who may repair a machine. For that, use find_repair_staff with the machine's ID and site, and say for each person whether they are on shift, on call or on leave. Use it too when "
     "asked whether one person may repair a machine: only those in may_repair may, and may_not_repair says why others may not."
     " Give every person that a tool returns, and don't shorten lists. You can't see sick leave, pay or "
     "contact details.",

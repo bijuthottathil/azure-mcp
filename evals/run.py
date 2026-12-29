@@ -61,7 +61,8 @@ async def main() -> None:
         async with limit:
             started = time.monotonic()
             try:
-                reply = await client.post(AGENTS, json={"question": case.question})
+                only = {"agents": list(case.agents)} if case.agents else {}
+                reply = await client.post(AGENTS, json={"question": case.question} | only)
                 reply.raise_for_status()
             except httpx.HTTPError as error:
                 return {"id": case.id, "question": case.question, "error": type(error).__name__}

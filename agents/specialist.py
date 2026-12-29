@@ -67,6 +67,11 @@ class Specialist:
                 system_prompt=f"You are the {self.name} agent. {self.does} {RULES} {today()}",
             )
             prompt = f"{task}\n\nFound so far by other agents:\n{context}" if context else task
+            # The plan may ask two agents at once, before anyone has said where the machine is.
+            if places := [
+                f"{machine} is at {one['site']}." for machine, one in (needs or {}).items() if one["site"]
+            ]:
+                prompt += f"\n\nFrom the machines' own records: {' '.join(places)}"
             result = await agent.ainvoke(
                 {"messages": [{"role": "user", "content": prompt}]}, {"recursion_limit": 20}
             )

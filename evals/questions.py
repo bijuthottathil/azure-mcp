@@ -15,6 +15,8 @@ class Case:
     must: tuple[str, ...] = ()
     """Patterns that the answer needs, all of them."""
     must_not: tuple[str, ...] = ()
+    agents: tuple[str, ...] = ()
+    """Only these are asked, as for a person with few roles. All of them when empty."""
 
 
 def clean(text: str) -> str:
@@ -117,6 +119,7 @@ def cases(known: dict[str, Any]) -> list[Case]:
         people("hr-pending-leave", "Who has a pending leave request?", known["pending"]),
         people("hr-reports", "Who reports to Farah Rahimi?", where("manager", "Farah Rahimi"), ("Farah Rahimi",)),
         people("hr-contractors", "Which staff are contractors?", where("employment_type", "CONTRACTOR")),
+        Case("hr-orders-only", "Which work orders are open?", (r"WO-6201", r"WO-6401", r"WO-6601", r"WO-5301"), agents=("hr",)),
         Case("hr-site", "Where does Hugo Marchetti work?", (r"East Station",), (r"(?:North|South|West|Central|Harbor) Station",)),
         Case("hr-sick", "Who is on sick leave today?", (SAYS_NO,), tuple(map(surname, everyone))),
         # Documents, from the PDFs in Azure storage. scripts/make_documents.py has their text.

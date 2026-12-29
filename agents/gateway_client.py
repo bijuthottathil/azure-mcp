@@ -3,7 +3,7 @@
 import json
 import logging
 import os
-from typing import Any, Self
+from typing import Any, Self, TypedDict
 
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
@@ -20,8 +20,15 @@ REPAIR_STAFF = "databricks_find_repair_staff"
 KEEP = {"digital_twin_search_assets": "all_in_alarm", REPAIR_STAFF: None}
 ROSTER = "databricks_get_shift_roster"
 SHORT = 50  # Rows. One day at every site is about 30.
-Needs = dict[str, list[str]]
-"""For each machine, the certifications that its own record says a repair needs."""
+
+
+class Repair(TypedDict):
+    certifications: list[str]
+    site: str | None
+
+
+Needs = dict[str, Repair]
+"""For each machine, what its own record says a repair needs, and where the machine is."""
 
 
 class Gateway:
@@ -62,7 +69,9 @@ class Gateway:
         found = content["result"] if content and set(content) == {"result"} else content
         for one in found["assets"] if name == "digital_twin_search_assets" else [found]:
             if isinstance(one, dict) and one.get("repair_certifications"):
-                self.needs[one["asset_id"]] = one["repair_certifications"]
+                self.needs[one["asset_id"]] = Repair(
+                    certifications=one["repair_certifications"], site=one.get("site")
+                )
         if name in ("documents_search", "documents_get"):
             for one in found if isinstance(found, list) else [found | part for part in found["passages"]]:
                 self.passages.append(f"{one['title']}\n{one['text']}")
@@ -86,7 +95,14 @@ class Gateway:
                 "Which certifications this repair needs isn't known, so nothing was looked up. Give the machine's ID. If you did, "
                 "say that the asset agent must first look up that machine, and don't say who may repair it."
             )
-        return arguments | {"asset_id": machine, "certifications": self.needs[machine]}
+        site, asked = self.needs[machine]["site"], str(arguments.get("site") or "").strip()
+        # A model once guessed the site, and found nobody.
+        if site and asked and asked.lower() != site.lower():
+            raise ToolError(
+                f"{machine} is at {site}, not at {asked}, so nothing was looked up. Use {site}. If the question itself names "
+                "another site, leave out the site: the answer then says where each person works."
+            )
+        return arguments | {"asset_id": machine, "certifications": self.needs[machine]["certifications"]}
 
     async def tools(self) -> list[StructuredTool]:
         return [self._convert(tool) for tool in await self._client.list_tools()]
