@@ -1168,3 +1168,7 @@ images/               The picture at the top of this page
 Sign-in for Slack and Claude users too, private networking, rate limits, tracing with Application Insights, and a thorough
 check of the agents' answers with the model you choose. For real documents: approval to send their text to OpenAI, someone who
 keeps versions and approvals right, and loading that starts by itself when a file changes.
+
+## License
+
+[MIT](LICENSE)
